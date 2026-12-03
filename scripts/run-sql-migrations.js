@@ -79,7 +79,9 @@ const FILES = [
   "event_vendor_link_presence.sql",
   "event_vendor_link_only_shares.sql",
   "event_page_presence.sql",
-  "event_accept_bookings.sql"
+  "event_accept_bookings.sql",
+  "event_check_in_links.sql",
+  "event_check_in_links_deleted_at.sql"
 ];
 
 function buildSsl() {

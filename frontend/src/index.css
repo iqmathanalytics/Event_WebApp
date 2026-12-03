@@ -1525,3 +1525,27 @@ textarea {
     z-index: 2;
   }
 }
+
+/* Venue check-in: normal camera preview; scan only the centered viewfinder */
+.check-in-scanner,
+#venue-check-in-scanner {
+  position: relative;
+}
+
+#venue-check-in-scanner video {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+  object-fit: contain !important;
+  background: #000;
+}
+
+/* Use our custom viewfinder UI; keep library qrbox for scan math only */
+#venue-check-in-scanner #qr-shaded-region {
+  opacity: 0 !important;
+}
+
+.check-in-viewfinder {
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.38);
+}

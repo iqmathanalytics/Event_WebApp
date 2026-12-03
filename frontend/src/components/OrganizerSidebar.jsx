@@ -1,8 +1,8 @@
 function OrganizerSidebar({ activeSection, onSectionChange }) {
   const items = [
-    { key: "overview", label: "Overview" },
-    { key: "shared", label: "Shared with me" },
     { key: "my-events", label: "My Events" },
+    { key: "overview", label: "Analytics" },
+    { key: "shared", label: "Shared with me" },
     { key: "coupons", label: "Coupons" },
     { key: "vendor-codes", label: "Vendor" },
     { key: "check-in", label: "Check In" }

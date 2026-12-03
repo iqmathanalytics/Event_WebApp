@@ -66,9 +66,9 @@ const ORGANIZER_SECTION_BY_TAB = {
 };
 
 const ORGANIZER_WORKSPACE_TABS = [
-  { key: "overview", label: "Overview" },
-  { key: "shared", label: "Shared with me", shortLabel: "Shared" },
   { key: "events", label: "My Events" },
+  { key: "overview", label: "Analytics" },
+  { key: "shared", label: "Shared with me", shortLabel: "Shared" },
   { key: "coupons", label: "Coupons" },
   { key: "vendor", label: "Vendor", shortLabel: "Vendor" },
   { key: "check-in", label: "Check In", shortLabel: "Check In" },
@@ -343,13 +343,11 @@ function UserDashboardPage() {
   const [loadingBookings, setLoadingBookings] = useState(true);
   const [bookingsError, setBookingsError] = useState("");
   const [bookingFilter, setBookingFilter] = useState("upcoming");
-  /** Mobile only: which dashboard area is visible (tickets / saved / hosting). */
-  const [mobileSection, setMobileSection] = useState(() =>
-    tabFromSearch(location.search) || location.hash === "#host-events" ? "hosting" : "tickets"
-  );
+  /** Mobile only: which dashboard area is visible (hosting / tickets / saved). Default: Hosting. */
+  const [mobileSection, setMobileSection] = useState("hosting");
   const mobileTabsSentinelRef = useRef(null);
   const canOrganizeEarly = Number(user?.organizer_enabled) === 1;
-  const initialHostTab = tabFromSearch(location.search) || (canOrganizeEarly ? "overview" : "events");
+  const initialHostTab = tabFromSearch(location.search) || "events";
   const [desktopWorkspaceTab, setDesktopWorkspaceTab] = useState(initialHostTab);
   const [mobileWorkspaceTab, setMobileWorkspaceTab] = useState(initialHostTab);
   const [myEventsCount, setMyEventsCount] = useState(0);
@@ -372,9 +370,7 @@ function UserDashboardPage() {
   const handleEventsCountChange = useCallback((count) => {
     setMyEventsCount(Number(count) || 0);
   }, []);
-  const [hostingWorkspaceMounted, setHostingWorkspaceMounted] = useState(
-    () => Boolean(tabFromSearch(location.search)) || location.hash === "#host-events"
-  );
+  const [hostingWorkspaceMounted, setHostingWorkspaceMounted] = useState(true);
   const inviteHandledRef = useRef("");
   const [profileEditorTab, setProfileEditorTab] = useState("basic");
   const [profileForm, setProfileForm] = useState({
@@ -817,7 +813,8 @@ function UserDashboardPage() {
     setMobileWorkspaceTab(tab);
     const next = new URLSearchParams(location.search);
     next.delete("section");
-    if (tab === "overview") {
+    // My Events is the default host tab — keep the URL clean when selected.
+    if (tab === "events") {
       next.delete("host");
     } else {
       next.set("host", tab);
@@ -1303,9 +1300,9 @@ function UserDashboardPage() {
             className="grid grid-cols-3 gap-1 rounded-2xl border border-slate-200 bg-white/95 p-1 shadow-sm backdrop-blur"
           >
             {[
+              { key: "hosting", label: "Hosting", count: canOrganize ? myEventsCount : null },
               { key: "tickets", label: "Tickets", count: upcomingBookingsCount },
-              { key: "saved", label: "Saved", count: favorites.length },
-              { key: "hosting", label: "Hosting", count: canOrganize ? myEventsCount : null }
+              { key: "saved", label: "Saved", count: favorites.length }
             ].map((tab) => {
               const selected = mobileSection === tab.key;
               return (

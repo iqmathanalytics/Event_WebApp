@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Minus, Plus, Sparkles } from "lucide-react";
 import { formatCurrency, formatDateUS } from "../utils/format";
-import { cartTicketCount, computeCartSubtotal } from "../utils/eventTicketLevels";
+import { cartTicketCount, computeCartSubtotal, isTicketLevelSaleActive } from "../utils/eventTicketLevels";
 import { trackTicketTierCart } from "../utils/googleAnalytics";
 import { resolveTicketLevelPalette } from "../utils/ticketLevelPalettes";
 
@@ -47,8 +47,10 @@ function TicketTierCard({
   return (
     <div
       className={`ticket-tier-card rounded-2xl border p-3.5 transition-all duration-300 sm:p-4 ${
-        soldOut
+        soldOut && qty <= 0
           ? "border-slate-200 bg-slate-50 opacity-75"
+          : soldOut
+            ? "border-rose-200 bg-rose-50/40"
           : active
             ? `ticket-tier-card--active ${palette.cardActive}`
             : palette.cardIdle
@@ -188,7 +190,7 @@ function TicketTierCard({
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  disabled={disabled || soldOut || qty <= 0}
+                  disabled={disabled || qty <= 0}
                   onClick={() => setQty(level.id, qty - 1)}
                   aria-label={`Remove one ${level.name}`}
                   className={`flex h-11 w-11 items-center justify-center rounded-full border-2 transition-all duration-200 disabled:opacity-35 lg:h-10 lg:w-10 ${
@@ -231,6 +233,16 @@ function TicketTierCard({
               {!active && !soldOut ? (
                 <p className="text-xs font-medium text-slate-400 lg:text-[10px]">Tap + to add</p>
               ) : null}
+              {soldOut && qty > 0 ? (
+                <p className="max-w-[9.5rem] text-right text-[11px] font-semibold leading-snug text-rose-700">
+                  Sold out. Use minus to remove.
+                </p>
+              ) : null}
+              {!soldOut && level.level_seats_remaining != null && qty > Number(level.level_seats_remaining) ? (
+                <p className="max-w-[9.5rem] text-right text-[11px] font-semibold leading-snug text-rose-700">
+                  Only {Number(level.level_seats_remaining)} left. Reduce the quantity.
+                </p>
+              ) : null}
             </div>
           )}
         </div>
@@ -264,17 +276,30 @@ export default function EventTicketCart({
       return;
     }
     const level = levelList.find((l) => l.id === levelId);
-    if (level?.level_sold_out) {
+    const prevQty = Number(cart[levelId]) || 0;
+    const requested = Math.floor(Number(next));
+    if (!Number.isFinite(requested)) {
+      return;
+    }
+    // A sold-out or closed tier can only be reduced, so a saved cart can still be cleared.
+    if (requested < prevQty) {
+      onChange({ ...cart, [levelId]: Math.max(0, requested) });
+      return;
+    }
+    const closed = Boolean(level?.level_sold_out) || (level && !isTicketLevelSaleActive(level));
+    if (closed) {
       return;
     }
     const cap = maxTickets > 0 ? maxTickets : 50;
-    const others = ticketTotal - (Number(cart[levelId]) || 0);
+    const others = ticketTotal - prevQty;
     let allowed = Math.max(0, cap - others);
     if (level?.level_seats_remaining != null) {
-      allowed = Math.min(allowed, Number(level.level_seats_remaining));
+      allowed = Math.min(allowed, Math.max(0, Number(level.level_seats_remaining)));
     }
-    const qty = Math.max(0, Math.min(allowed, next));
-    const prevQty = Number(cart[levelId]) || 0;
+    const qty = Math.max(0, Math.min(allowed, requested));
+    if (qty === prevQty) {
+      return;
+    }
     onChange({ ...cart, [levelId]: qty });
     if (eventId && qty > prevQty) {
       const palette = level ? resolveTicketLevelPalette(level, levelList.indexOf(level), levelList) : null;

@@ -1,7 +1,13 @@
 import axios from "axios";
 
 const localBaseURL = "http://localhost:5000";
-const configuredBaseURL = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+const rawConfiguredBaseURL = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
+/** Never ship a LAN/localhost API host in production builds (shell env can override .env.production). */
+const looksLikePrivateDevApi = /^https?:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/i.test(
+  rawConfiguredBaseURL
+);
+const configuredBaseURL =
+  import.meta.env.PROD && looksLikePrivateDevApi ? "" : rawConfiguredBaseURL;
 const sameOriginProdBaseURL =
   typeof window !== "undefined"
     ? `${window.location.origin}/api`

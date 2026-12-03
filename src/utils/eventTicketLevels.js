@@ -317,6 +317,10 @@ function resolveBookingCart(event, { ticket_items: ticketItems, attendee_count: 
 
   let cart = normalizeTicketItemsInput(ticketItems, levels);
   if (!cart.length) {
+    // An explicit empty selection must not become a ticket on the first tier.
+    if (Array.isArray(ticketItems)) {
+      throw new Error("Select at least one ticket.");
+    }
     cart = buildCartFromLegacy({ levels, attendeeCount, totalDays: 1 });
   }
 

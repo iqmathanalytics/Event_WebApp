@@ -27,11 +27,12 @@ export default function EventAirbnbBookingShell({
       <span className="text-xl font-semibold text-slate-900">Free event</span>
     );
 
-  const guestRowLabel = isGuest
-    ? `Sign in on ${BRAND_NAME}`
-    : ticketSalesMode === "external"
+  const guestRowLabel =
+    ticketSalesMode === "external"
       ? "Checkout continues off-site"
-      : "—";
+      : isGuest
+        ? `Continue as guest on ${BRAND_NAME}`
+        : "—";
 
   return (
     <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-[0_6px_20px_rgba(0,0,0,0.08)] ring-1 ring-slate-900/[0.04] sm:p-6">
@@ -46,9 +47,7 @@ export default function EventAirbnbBookingShell({
         <p className="text-2xl font-semibold leading-tight tracking-tight text-slate-900">{priceLine}</p>
         <p className="mt-1.5 text-sm text-slate-600">
           {ticketSalesMode === "platform"
-            ? isGuest
-              ? `Sign in to book tickets through ${BRAND_NAME}.`
-              : `Complete your booking on ${BRAND_NAME} — we do not charge your card on this step.`
+            ? `Complete your booking on ${BRAND_NAME} — we do not charge your card on this step.`
             : "You’ll leave Book My Tickets to buy tickets on the organizer’s site."}
         </p>
       </div>
@@ -87,14 +86,7 @@ export default function EventAirbnbBookingShell({
           : "Price, fees, and refund rules are decided by the organizer, not Book My Tickets."}
       </div>
 
-      {isGuest ? (
-        <Link
-          to="/login"
-          className="flex w-full items-center justify-center rounded-full bg-[#E31C5F] py-3.5 text-center text-base font-semibold text-white transition hover:bg-[#D70466]"
-        >
-          {ticketSalesMode === "platform" ? "Sign in to book tickets" : "Sign in to continue"}
-        </Link>
-      ) : ticketSalesMode === "external" && event.ticket_link ? (
+      {ticketSalesMode === "external" && event.ticket_link ? (
         <a
           href={event.ticket_link}
           target="_blank"
@@ -117,6 +109,13 @@ export default function EventAirbnbBookingShell({
         >
           Organizer ticket link missing
         </button>
+      ) : isGuest ? (
+        <Link
+          to="/login"
+          className="flex w-full items-center justify-center rounded-full bg-[#E31C5F] py-3.5 text-center text-base font-semibold text-white transition hover:bg-[#D70466]"
+        >
+          Sign in to book tickets
+        </Link>
       ) : null}
 
       <p className="mt-3 text-center text-xs text-slate-600">{`Payment is not collected on ${BRAND_NAME} yet.`}</p>

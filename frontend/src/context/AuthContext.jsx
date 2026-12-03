@@ -22,6 +22,28 @@ function getStoredUser() {
 const LOGOUT_CLEAR_MS = 260;
 const LOGOUT_OVERLAY_HOLD_MS = 520;
 
+const JWT_CAPABILITY_KEYS = [
+  "organizer_enabled",
+  "can_post_events",
+  "can_create_influencer_profile",
+  "can_post_deals",
+  "can_sell_platform_tickets"
+];
+
+function capabilityFlag(value) {
+  return value === 1 || value === true || String(value) === "1" ? 1 : 0;
+}
+
+function authCapabilitiesChanged(prev, next) {
+  if (!prev || !next) {
+    return true;
+  }
+  if (String(prev.role || "") !== String(next.role || "")) {
+    return true;
+  }
+  return JWT_CAPABILITY_KEYS.some((key) => capabilityFlag(prev[key]) !== capabilityFlag(next[key]));
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(getStoredUser());
   const [accessToken, setAccessToken] = useState(localStorage.getItem("accessToken"));
@@ -140,36 +162,22 @@ export function AuthProvider({ children }) {
       return;
     }
     const now = Date.now();
-    if (now - lastSessionRefreshAt.current < 3000) {
+    if (now - lastSessionRefreshAt.current < 20000) {
       return;
     }
     lastSessionRefreshAt.current = now;
 
-    const storedRefresh = refreshToken || localStorage.getItem("refreshToken");
     try {
       const profile = await fetchMyProfile({ optionalAuth: true });
       const fullUser = profile?.data;
-      if (fullUser) {
-        const storedRefresh = refreshToken || localStorage.getItem("refreshToken");
-        if (storedRefresh) {
-          try {
-            const refreshed = await refreshAccessToken(storedRefresh);
-            const payload = refreshed?.data;
-            if (payload?.accessToken) {
-              login({
-                accessToken: payload.accessToken,
-                refreshToken: payload.refreshToken || storedRefresh,
-                user: fullUser
-              });
-              return;
-            }
-          } catch (_err) {
-            /* use profile only */
-          }
-        }
+      if (!fullUser) {
+        return;
+      }
+      const prevUser = getStoredUser() || {};
+      const applyProfile = () => {
         setUser((prev) => {
           const next = {
-            ...(prev || getStoredUser() || {}),
+            ...(prev || prevUser),
             ...fullUser,
             dealer_profile: fullUser.dealer_profile ?? prev?.dealer_profile ?? null,
             onboarding: fullUser.onboarding ?? prev?.onboarding ?? null
@@ -177,7 +185,33 @@ export function AuthProvider({ children }) {
           localStorage.setItem("user", JSON.stringify(next));
           return next;
         });
+      };
+
+      // A new access token changes React state and restarts dashboard polling.
+      // Only mint one when capability flags inside the JWT actually changed.
+      if (!authCapabilitiesChanged(prevUser, fullUser)) {
+        applyProfile();
+        return;
       }
+
+      const storedRefresh = refreshToken || localStorage.getItem("refreshToken");
+      if (storedRefresh) {
+        try {
+          const refreshed = await refreshAccessToken(storedRefresh);
+          const payload = refreshed?.data;
+          if (payload?.accessToken) {
+            login({
+              accessToken: payload.accessToken,
+              refreshToken: payload.refreshToken || storedRefresh,
+              user: fullUser
+            });
+            return;
+          }
+        } catch (_err) {
+          /* use profile only */
+        }
+      }
+      applyProfile();
     } catch (_err) {
       /* ignore */
     }

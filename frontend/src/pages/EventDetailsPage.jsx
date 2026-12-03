@@ -11,7 +11,7 @@ import { useCanonicalListingUrl } from "../utils/useCanonicalListingUrl";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { FiCalendar, FiClock, FiMapPin, FiUser, FiYoutube } from "react-icons/fi";
-import { BookOpen, CheckCircle, Clock, Globe, MapPin, Mic, Ticket, Users } from "lucide-react";
+import { BookOpen, CheckCircle, Clock, Globe, Mic, Ticket, Users } from "lucide-react";
 import { fetchEventById, trackEventView, trackEventPresence } from "../services/eventService";
 import { trackEventPageView } from "../utils/googleAnalytics";
 import { recordVendorLinkHit } from "../services/vendorShareService";
@@ -27,10 +27,8 @@ import useAuth from "../hooks/useAuth";
 import useCityFilter from "../hooks/useCityFilter";
 import { useRouteContentReady } from "../context/RouteContentReadyContext";
 import EventDetailBanner from "../components/EventDetailBanner";
-import GuestPromoVideoCard from "../components/GuestPromoVideoCard";
 import EventAirbnbBookingShell from "../components/EventAirbnbBookingShell";
 import RichTextContent from "../components/RichTextContent";
-import { truncateDescriptionPlain } from "../utils/richText";
 import { isHomeFeaturedEvent } from "../utils/eventHomeFeatured";
 import { isEventPast } from "../utils/eventSchedule";
 import PastEventTicketsNotice from "../components/PastEventTicketsNotice";
@@ -421,7 +419,6 @@ function EventDetailsPage() {
     event.is_yay_deal_event === 1 ||
     event.is_yay_deal_event === true ||
     String(event.is_yay_deal_event || "") === "1";
-  const yayDealGuestLocked = isYayDealEvent && isGuest;
   const ticketSalesMode = normalizeEventTicketSalesMode(event.ticket_sales_mode);
   const acceptsBookings =
     event.accept_bookings === undefined || event.accept_bookings === null
@@ -431,14 +428,7 @@ function EventDetailsPage() {
         String(event.accept_bookings) !== "false" &&
         String(event.accept_bookings) !== "0";
   const eventHasEnded = isEventPast(event);
-  const fullDescription = event.description || "";
-  const partialDescription = truncateDescriptionPlain(fullDescription, 240) || "No event description provided yet.";
-  const aboutText = yayDealGuestLocked
-    ? `Login to unlock full ${EXCLUSIVE_DEAL_EVENT_LABEL.toLowerCase()} details, highlights, location, and your exclusive discount code.`
-    : isGuest
-      ? partialDescription
-      : fullDescription || "No event description provided yet.";
-  const aboutIsLockedOrTruncated = yayDealGuestLocked || isGuest;
+  const aboutText = event.description || "No event description provided yet.";
 
   const metaCard =
     "rounded-xl border border-slate-100 bg-gradient-to-b from-slate-50/95 to-white p-3 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.7)] lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none";
@@ -448,9 +438,8 @@ function EventDetailsPage() {
   const hasPromoVideos = promoVideos.length > 0;
   const phoneChapter = (id) => (detailChapter === id ? "" : "max-lg:hidden");
   const eventChapters = [
-    { id: "story", label: "Story", Icon: BookOpen },
-    { id: "place", label: "Place", Icon: MapPin },
-    { id: "tickets", label: "Tickets", Icon: Ticket }
+    { id: "story", label: "About", Icon: BookOpen },
+    { id: "tickets", label: "Tickets", Icon: Ticket, accent: true }
   ];
   const openChapter = (id) => {
     setDetailChapter(id);
@@ -479,9 +468,9 @@ function EventDetailsPage() {
       <EventDetailBanner
         event={event}
         title={event.title}
-        guestLocked={yayDealGuestLocked}
+        guestLocked={false}
         promoVideos={promoVideos}
-        videoGuestLocked={isGuest && hasPromoVideos}
+        videoGuestLocked={false}
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(300px,400px)] lg:items-start lg:gap-8">
@@ -535,9 +524,16 @@ function EventDetailsPage() {
           </h1>
 
           <div className="sticky top-20 z-30 -mx-4 mt-4 border-y border-slate-200/80 bg-white/95 px-3 py-2 backdrop-blur sm:top-24 sm:-mx-5 lg:hidden">
-            <div role="tablist" aria-label="Event chapters" className="grid grid-cols-3 gap-1 rounded-full bg-slate-100 p-1">
-              {eventChapters.map(({ id, label, Icon }) => {
+            <div role="tablist" aria-label="Event chapters" className="grid grid-cols-2 gap-1 rounded-full bg-slate-100 p-1">
+              {eventChapters.map(({ id, label, Icon, accent }) => {
                 const selected = detailChapter === id;
+                const tabClass = accent
+                  ? selected
+                    ? "bg-gradient-to-r from-brand-700 via-rose-500 to-fuchsia-500 text-white shadow-md shadow-rose-500/35"
+                    : "bg-gradient-to-r from-rose-100 via-pink-50 to-fuchsia-100 text-rose-700 ring-1 ring-rose-200/90"
+                  : selected
+                    ? "bg-slate-900 text-white shadow-sm"
+                    : "text-slate-600";
                 return (
                   <button
                     key={id}
@@ -547,9 +543,7 @@ function EventDetailsPage() {
                     aria-selected={selected}
                     aria-controls={id === "tickets" ? "event-ticket-checkout" : `event-panel-${id}`}
                     onClick={() => openChapter(id)}
-                    className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-2 text-sm font-semibold transition ${
-                      selected ? "bg-slate-900 text-white shadow-sm" : "text-slate-600"
-                    }`}
+                    className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-2 text-sm font-semibold transition ${tabClass}`}
                   >
                     <Icon className="h-4 w-4 shrink-0" strokeWidth={2.2} aria-hidden />
                     {label}
@@ -615,15 +609,9 @@ function EventDetailsPage() {
             <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500 lg:text-base lg:font-semibold lg:normal-case lg:tracking-normal lg:text-slate-900">
               About this event
             </h2>
-            {aboutIsLockedOrTruncated ? (
-              <p className="mt-2 text-[15px] font-medium leading-relaxed text-slate-800 lg:text-sm lg:leading-6">
-                {aboutText}
-              </p>
-            ) : (
-              <div className="mt-2">
-                <RichTextContent html={aboutText} />
-              </div>
-            )}
+            <div className="mt-2">
+              <RichTextContent html={aboutText} />
+            </div>
           </div>
 
           <div className={`mt-5 grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200/90 bg-slate-50 p-3 sm:grid-cols-2 sm:p-4 lg:gap-3 lg:p-4 ${phoneChapter("story")}`}>
@@ -660,23 +648,7 @@ function EventDetailsPage() {
           {isYayDealEvent ? (
             <div className={`mt-5 rounded-2xl border border-amber-200/90 bg-gradient-to-br from-amber-50 to-amber-50/40 p-4 lg:rounded-2xl lg:p-4 ${phoneChapter("story")}`}>
               <p className="text-sm font-semibold text-slate-900">{EXCLUSIVE_DEAL_EVENT_LABEL} — discount code</p>
-              {isGuest ? (
-                <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                  <span className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-amber-200/80 bg-white/90 px-3 py-2 text-xs font-semibold text-slate-600">
-                    Code:
-                    <span className="relative inline-flex min-w-[120px] items-center justify-center overflow-hidden rounded bg-slate-200 px-2 py-0.5">
-                      <span className="absolute inset-0 bg-slate-300/80 backdrop-blur-md" aria-hidden="true" />
-                      <span className="select-none font-bold tracking-[0.2em] text-slate-700 blur-sm">UNLOCK</span>
-                    </span>
-                  </span>
-                  <Link
-                    to="/login"
-                    className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl bg-rose-500 px-4 text-sm font-semibold text-white transition hover:bg-rose-600 sm:flex-none sm:rounded-full sm:py-1.5 lg:px-3 lg:text-xs"
-                  >
-                    Login to Unlock
-                  </Link>
-                </div>
-              ) : event.deal_event_discount_code ? (
+              {event.deal_event_discount_code ? (
                 <p className="mt-2 inline-flex rounded-full bg-slate-900 px-3 py-1 text-xs font-semibold text-white">
                   Code: {event.deal_event_discount_code}
                 </p>
@@ -686,7 +658,7 @@ function EventDetailsPage() {
             </div>
           ) : null}
 
-          {!isGuest && hasPromoVideos ? (
+          {hasPromoVideos ? (
             <div className={`mt-5 border-t border-slate-100 pt-5 lg:mt-5 ${phoneChapter("story")}`}>
               <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500 lg:text-base lg:font-semibold lg:normal-case lg:tracking-normal lg:text-slate-900">
                 Promo Video{promoVideos.length === 1 ? "" : "s"}
@@ -719,7 +691,7 @@ function EventDetailsPage() {
             (event.sponsor_contact_email || event.sponsor_contact_phone)) ||
           (event.influencer_partner_enabled &&
             (event.influencer_partner_contact_email || event.influencer_partner_contact_phone)) ? (
-            <div className={`mt-5 space-y-4 border-t border-slate-100 pt-5 lg:mt-5 ${phoneChapter("place")}`}>
+            <div className={`mt-5 space-y-4 border-t border-slate-100 pt-5 lg:mt-5 ${phoneChapter("story")}`}>
               {event.sponsor_inquiry_enabled &&
               (event.sponsor_contact_email || event.sponsor_contact_phone) ? (
                 <EventSponsorContactDetails
@@ -741,7 +713,7 @@ function EventDetailsPage() {
             </div>
           ) : null}
 
-          {!isGuest && highlights.length > 0 ? (
+          {highlights.length > 0 ? (
             <div className={`mt-5 border-t border-slate-100 pt-5 lg:mt-5 ${phoneChapter("story")}`}>
               <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500 lg:text-base lg:font-semibold lg:normal-case lg:tracking-normal lg:text-slate-900">
                 Event Highlights
@@ -760,79 +732,31 @@ function EventDetailsPage() {
             </div>
           ) : null}
 
-          {!isGuest ? (
-            <div id="event-panel-place" className={`mt-5 border-t border-slate-100 pt-5 lg:mt-5 ${phoneChapter("place")}`}>
-              <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500 lg:text-base lg:font-semibold lg:normal-case lg:tracking-normal lg:text-slate-900">
-                Location
-              </h2>
-              <div className="mt-3 space-y-2 text-sm text-slate-700">
-                <p className="font-semibold text-slate-900">{venueName}</p>
-                {event.venue_address ? <p className="text-[15px] leading-relaxed lg:text-sm">{event.venue_address}</p> : null}
-                {!event.venue_address ? (
-                  <p className="text-slate-500">Address not provided.</p>
-                ) : null}
-              </div>
-
-              {mapEmbedUrl ? (
-                <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 lg:rounded-2xl">
-                  <iframe
-                    title="Event location map"
-                    src={mapEmbedUrl}
-                    loading="lazy"
-                    referrerPolicy="no-referrer-when-downgrade"
-                    className="h-52 w-full sm:h-60 md:h-64 lg:h-72"
-                    allowFullScreen
-                  />
-                </div>
+          <div id="event-panel-place" className={`mt-5 border-t border-slate-100 pt-5 lg:mt-5 ${phoneChapter("story")}`}>
+            <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500 lg:text-base lg:font-semibold lg:normal-case lg:tracking-normal lg:text-slate-900">
+              Location
+            </h2>
+            <div className="mt-3 space-y-2 text-sm text-slate-700">
+              <p className="font-semibold text-slate-900">{venueName}</p>
+              {event.venue_address ? <p className="text-[15px] leading-relaxed lg:text-sm">{event.venue_address}</p> : null}
+              {!event.venue_address ? (
+                <p className="text-slate-500">Address not provided.</p>
               ) : null}
             </div>
-          ) : null}
 
-          {isGuest ? (
-            <div id="event-panel-place" className={`mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4 lg:!hidden ${phoneChapter("place")}`}>
-              <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Place</h2>
-              <p className="mt-2 text-[15px] leading-relaxed text-slate-700">
-                Sign in to see the map, full address, and venue directions.
-              </p>
-              <Link
-                to="/login"
-                state={{ from: eventDetailPath(event) }}
-                className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full bg-slate-900 px-4 text-sm font-semibold text-white"
-              >
-                Sign in
-              </Link>
-            </div>
-          ) : null}
-
-          {isGuest ? (
-            <div className={`mt-5 space-y-4 ${phoneChapter("story")}`}>
-              {hasPromoVideos ? (
-                <GuestPromoVideoCard promoCount={promoVideos.length} />
-              ) : null}
-
-              <div className="rounded-2xl border border-slate-200/90 bg-slate-50 p-4 lg:rounded-2xl lg:border-slate-200 lg:bg-slate-50">
-                <h2 className="text-sm font-semibold text-slate-900 lg:text-base">View More</h2>
-                <p className="mt-2 text-[15px] leading-relaxed text-slate-700 lg:text-sm lg:leading-normal">
-                  Login or register to view complete event details, highlights, and location information.
-                </p>
-                <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-                  <Link
-                    to="/login"
-                    state={{ from: eventDetailPath(event) }}
-                    className="inline-flex min-h-[48px] flex-1 items-center justify-center rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white transition hover:bg-slate-800 sm:min-h-0 sm:flex-none sm:rounded-xl lg:py-2"
-                  >
-                    Login to View More
-                  </Link>
-                  <Link
-                    to="/register"
-                    className="inline-flex min-h-[48px] flex-1 items-center justify-center rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 sm:min-h-0 sm:flex-none lg:py-2"
-                  >
-                    Register
-                  </Link>
-                </div>
+            {mapEmbedUrl ? (
+              <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 lg:rounded-2xl">
+                <iframe
+                  title="Event location map"
+                  src={mapEmbedUrl}
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                  className="h-52 w-full sm:h-60 md:h-64 lg:h-72"
+                  allowFullScreen
+                />
               </div>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
 
           <Link
             to="/events"
@@ -850,7 +774,7 @@ function EventDetailsPage() {
           <div className="lg:sticky lg:top-24 lg:z-10">
             {eventHasEnded ? (
               <PastEventTicketsNotice />
-            ) : ticketSalesMode === "platform" && (isAuthenticated || !isYayDealEvent) ? (
+            ) : ticketSalesMode === "platform" && acceptsBookings ? (
               <Suspense
                 fallback={
                   <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500 shadow-soft">

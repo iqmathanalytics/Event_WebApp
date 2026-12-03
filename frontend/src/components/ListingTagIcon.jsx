@@ -44,18 +44,24 @@ const FALLBACK_MARK = {
   shell: "bg-slate-50 text-slate-600 ring-slate-200"
 };
 
-export default function ListingTagIcon({ tag }) {
+export default function ListingTagIcon({ tag, compact = false }) {
   const mark = TAG_MARKS[tag] || FALLBACK_MARK;
   const Icon = mark.Icon;
 
   return (
     <span
-      className={`listing-tag-icon inline-flex h-10 w-10 items-center justify-center rounded-2xl ring-1 shadow-sm ${mark.shell}`}
+      className={`listing-tag-icon inline-flex items-center justify-center ring-1 shadow-sm ${mark.shell} ${
+        compact ? "h-8 w-8 rounded-xl" : "h-10 w-10 rounded-2xl"
+      }`}
       role="img"
       aria-label={tag}
       title={tag}
     >
-      <Icon className={`listing-tag-icon__glyph h-[18px] w-[18px] ${mark.motion}`} strokeWidth={2.25} aria-hidden />
+      <Icon
+        className={`listing-tag-icon__glyph ${mark.motion} ${compact ? "h-4 w-4" : "h-[18px] w-[18px]"}`}
+        strokeWidth={2.25}
+        aria-hidden
+      />
     </span>
   );
 }
@@ -65,7 +71,8 @@ export function LandingTagList({
   classFor,
   mobileAside = null,
   mobileClassName = "flex flex-wrap items-center gap-2 lg:hidden",
-  desktopClassName = "hidden flex-wrap items-center gap-1.5 lg:flex"
+  desktopClassName = "hidden flex-wrap items-center gap-1.5 lg:flex",
+  iconCompact = false
 }) {
   const list = Array.isArray(tags) ? tags : [];
   const hasTags = list.length > 0;
@@ -77,7 +84,7 @@ export function LandingTagList({
     <>
       <div className={mobileClassName}>
         {hasTags
-          ? list.map((tag) => <ListingTagIcon key={tag} tag={tag} />)
+          ? list.map((tag) => <ListingTagIcon key={tag} tag={tag} compact={iconCompact} />)
           : null}
         {mobileAside}
       </div>

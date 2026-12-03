@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { FiHeart } from "react-icons/fi";
+import { FiHeart, FiMapPin } from "react-icons/fi";
 import { formatCurrency, formatDateUS, formatTime12Hour } from "../utils/format";
 import { trackEventClick } from "../services/eventService";
 import { trackEventListingClick } from "../utils/googleAnalytics";
@@ -42,6 +42,13 @@ function EventCard({
       ? formatTime12Hour(item.time)
       : "";
   const dateTimeText = [dateLabel, timeLabel].filter(Boolean).join(" • ");
+  const venueLabel = String(item.venue_name || item.venue || "").trim();
+  const cityLabel = String(item.city_name || item.city || "").trim();
+  const stateLabel = String(item.city_state || item.state || "").trim();
+  const placeLabel = [cityLabel && cityLabel.toLowerCase() !== "city" ? cityLabel : "", stateLabel]
+    .filter(Boolean)
+    .join(", ");
+  const locationLabel = [venueLabel, placeLabel].filter(Boolean).join(", ");
   const displayTags = Array.isArray(tags) ? tags : [];
   const dayMatch = countdownLabel?.match(/^(\d+)d$/);
   const daysLeftLabel = dayMatch
@@ -150,38 +157,69 @@ function EventCard({
         >
           {item.title}
         </button>
-        {dateTimeText ? (
-          <p className="text-[11px] font-semibold text-slate-600 sm:text-xs">{dateTimeText}</p>
-        ) : null}
+        <div className="flex min-w-0 items-center gap-2 lg:hidden">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            {dateTimeText ? (
+              <p className="truncate text-[11px] font-semibold text-slate-600">{dateTimeText}</p>
+            ) : null}
+            {locationLabel ? (
+              <p className="flex min-w-0 items-center gap-1 text-[11px] font-semibold text-slate-600" title={locationLabel}>
+                <FiMapPin className="h-3 w-3 shrink-0 text-brand-600" aria-hidden />
+                {venueLabel ? <span className="min-w-0 truncate">{venueLabel}</span> : null}
+                {placeLabel ? (
+                  <span className="shrink-0 whitespace-nowrap">
+                    {venueLabel ? <span className="text-slate-400">· </span> : null}
+                    {placeLabel}
+                  </span>
+                ) : null}
+              </p>
+            ) : null}
+            {daysLeftLabel ? <p className="text-xs font-bold text-rose-600">{daysLeftLabel}</p> : null}
+          </div>
 
-        {daysLeftLabel ? (
-          <p className="text-xs font-bold text-rose-600">{daysLeftLabel}</p>
-        ) : null}
+          <LandingTagList
+            tags={displayTags}
+            iconCompact
+            mobileClassName="flex shrink-0 flex-nowrap items-center gap-1"
+            desktopClassName="hidden"
+            classFor={(tag) =>
+              `rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide sm:text-[11px] ${renderTag(tag)}`
+            }
+            mobileAside={
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onToggleFavorite?.();
+                }}
+                className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ring-1 shadow-sm transition ${
+                  isFavorite
+                    ? "bg-rose-50 text-rose-600 ring-rose-200"
+                    : "bg-white text-slate-600 ring-slate-200"
+                }`}
+                aria-label="Save event"
+              >
+                <FiHeart className={`h-4 w-4 ${isFavorite ? "fill-current" : ""}`} />
+              </button>
+            }
+          />
+        </div>
 
-        <LandingTagList
-          tags={displayTags}
-          classFor={(tag) =>
-            `rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide sm:text-[11px] ${renderTag(tag)}`
-          }
-          mobileAside={
-            <button
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                onToggleFavorite?.();
-              }}
-              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ring-1 shadow-sm transition ${
-                isFavorite
-                  ? "bg-rose-50 text-rose-600 ring-rose-200"
-                  : "bg-white text-slate-600 ring-slate-200"
-              }`}
-              aria-label="Save event"
-            >
-              <FiHeart className={`h-[18px] w-[18px] ${isFavorite ? "fill-current" : ""}`} />
-            </button>
-          }
-        />
+        <div className="hidden min-w-0 lg:block">
+          {dateTimeText ? (
+            <p className="truncate text-xs font-semibold text-slate-600">{dateTimeText}</p>
+          ) : null}
+          {daysLeftLabel ? <p className="mt-1.5 text-xs font-bold text-rose-600">{daysLeftLabel}</p> : null}
+          <LandingTagList
+            tags={displayTags}
+            mobileClassName="hidden"
+            desktopClassName="mt-1.5 hidden flex-wrap items-center gap-1.5 lg:flex"
+            classFor={(tag) =>
+              `rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide sm:text-[11px] ${renderTag(tag)}`
+            }
+          />
+        </div>
 
         <div className="flex-1" aria-hidden />
 

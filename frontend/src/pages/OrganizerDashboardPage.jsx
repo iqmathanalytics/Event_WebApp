@@ -408,7 +408,7 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
   const hideAnalyticsChrome = Boolean(lockedSection);
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeSection, setActiveSection] = useState(
-    lockedSection === "bookings" ? "overview" : lockedSection || "overview"
+    lockedSection === "bookings" ? "overview" : lockedSection || "my-events"
   );
   const displaySection = lockedSection || activeSection;
   const [sectionSwitching, setSectionSwitching] = useState(false);
@@ -1300,18 +1300,6 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
           {!hideAnalyticsChrome ? <div className="mt-4 grid grid-cols-2 gap-2">
             <button
               type="button"
-              onClick={() => setActiveSection("overview")}
-              className={`rounded-2xl px-3 py-3 text-left ring-1 ring-white/10 transition ${
-                activeSection === "overview"
-                  ? "bg-white/20 ring-2 ring-white/30 shadow-[0_12px_34px_-18px_rgba(255,255,255,0.35)]"
-                  : "bg-white/10 hover:bg-white/15"
-              }`}
-            >
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-white/70">Overview</p>
-              <p className="mt-1 text-sm font-semibold">Stats</p>
-            </button>
-            <button
-              type="button"
               onClick={() => setActiveSection("my-events")}
               className={`rounded-2xl px-3 py-3 text-left ring-1 ring-white/10 transition ${
                 activeSection === "my-events"
@@ -1321,6 +1309,18 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
             >
               <p className="text-[11px] font-semibold uppercase tracking-wide text-white/70">My events</p>
               <p className="mt-1 text-sm font-semibold">{rows.length}</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection("overview")}
+              className={`rounded-2xl px-3 py-3 text-left ring-1 ring-white/10 transition ${
+                activeSection === "overview"
+                  ? "bg-white/20 ring-2 ring-white/30 shadow-[0_12px_34px_-18px_rgba(255,255,255,0.35)]"
+                  : "bg-white/10 hover:bg-white/15"
+              }`}
+            >
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-white/70">Analytics</p>
+              <p className="mt-1 text-sm font-semibold">Stats</p>
             </button>
             <button
               type="button"

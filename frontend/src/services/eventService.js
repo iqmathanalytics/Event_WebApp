@@ -68,20 +68,22 @@ export async function fetchMyEvents() {
   return response.data;
 }
 
+const EVENT_WRITE_TIMEOUT_MS = 45000;
+
 export async function createEvent(payload) {
-  const response = await api.post("/events", payload);
+  const response = await api.post("/events", payload, { timeout: EVENT_WRITE_TIMEOUT_MS });
   bustPublicEventCaches();
   return response.data;
 }
 
 export async function updateEvent(id, payload) {
-  const response = await api.put(`/events/${id}`, payload);
+  const response = await api.put(`/events/${id}`, payload, { timeout: EVENT_WRITE_TIMEOUT_MS });
   bustPublicEventCaches();
   return response.data;
 }
 
 export async function deleteEvent(id) {
-  const response = await api.delete(`/events/${id}`);
+  const response = await api.delete(`/events/${id}`, { timeout: EVENT_WRITE_TIMEOUT_MS });
   bustPublicEventCaches();
   return response.data;
 }

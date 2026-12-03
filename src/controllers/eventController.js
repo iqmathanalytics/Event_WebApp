@@ -98,7 +98,8 @@ const touchEventPresence = asyncHandler(async (req, res) => {
 
 const editOwnEvent = asyncHandler(async (req, res) => {
   const result = await eventService.editOwnEvent(Number(req.params.id), req.user.id, req.validated.body, {
-    role: req.user.role
+    role: req.user.role,
+    organizerEnabled: req.user.organizer_enabled
   });
   res.status(200).json({
     success: true,

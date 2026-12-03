@@ -7,6 +7,7 @@ import {
   DistributionDonutChart,
   TierHorizontalBarChart
 } from "./insights/InsightsCharts";
+import OrganizerCheckInLinksPanel from "./OrganizerCheckInLinksPanel";
 import { formatDateUS } from "../utils/format";
 
 function KpiCard({ label, value, sub, accent = "slate", icon: Icon }) {
@@ -184,6 +185,8 @@ export default function OrganizerCheckInPanel({ events = [] }) {
           ))}
         </select>
       </SectionCard>
+
+      {selectedEventId ? <OrganizerCheckInLinksPanel eventId={selectedEventId} /> : null}
 
       {error ? (
         <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>

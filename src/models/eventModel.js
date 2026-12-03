@@ -60,6 +60,7 @@ const EVENT_CARD_SELECT_SQL = `e.id,
        e.created_at,
        e.updated_at,
        c.name AS city_name,
+       c.state AS city_state,
        cat.name AS category_name`;
 
 const EVENT_FEATURED_SELECT_SQL = `${EVENT_CARD_SELECT_SQL},

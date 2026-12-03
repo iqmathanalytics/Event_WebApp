@@ -16,6 +16,20 @@ function isReactCore(id) {
 
 export default defineConfig({
   plugins: [react()],
+  server: {
+    host: true,
+    port: 5173,
+    // Allow Cloudflare / ngrok HTTPS tunnels used for mobile camera testing.
+    allowedHosts: true,
+    // Same-origin /api for LAN + HTTPS tunnels (camera needs secure context on mobile).
+    proxy: {
+      "/api": {
+        target: "http://127.0.0.1:5000",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api/, "") || "/"
+      }
+    }
+  },
   build: {
     reportCompressedSize: false,
     rollupOptions: {

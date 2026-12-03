@@ -93,14 +93,6 @@ const EVENT_TAG_RULES = Object.freeze({
   rareCategoryMaxEvents: 2
 });
 
-function isYayDealEventRow(row) {
-  return (
-    row?.is_yay_deal_event === 1 ||
-    row?.is_yay_deal_event === true ||
-    String(row?.is_yay_deal_event || "") === "1"
-  );
-}
-
 const {
   withSponsorTicketLevelForViewer,
   isSponsorTicketsEnabled
@@ -130,10 +122,7 @@ function sanitizePublicEventForViewer(event, viewerUser) {
     delete next.influencer_partner_contact_phone;
   }
   next.sponsor_tickets_enabled = isSponsorTicketsEnabled(next);
-  const authed = Boolean(viewerUser && viewerUser.id);
-  if (isYayDealEventRow(next) && !authed) {
-    delete next.deal_event_discount_code;
-  }
+  // Guests may view full public event details, including exclusive-deal discount codes.
   return withSponsorTicketLevelForViewer(next, viewerUser);
 }
 
@@ -612,7 +601,7 @@ async function fetchMySubmissions(userId) {
   return listEventsByOrganizer(userId);
 }
 
-async function editOwnEvent(eventId, organizerId, payload, { role } = {}) {
+async function editOwnEvent(eventId, organizerId, payload, { role, organizerEnabled } = {}) {
   const existing = await findEventById(eventId);
   if (!existing) {
     throw new ApiError(404, "Event not found");
@@ -729,8 +718,12 @@ async function editOwnEvent(eventId, organizerId, payload, { role } = {}) {
     });
   }
 
-  await publishOrganizerEvent({ eventId, organizerId });
-  await ensureOrganizerEnabled(organizerId);
+  if (existingStatus !== "approved") {
+    await publishOrganizerEvent({ eventId, organizerId });
+  }
+  if (role !== "admin" && Number(organizerEnabled) !== 1) {
+    await ensureOrganizerEnabled(organizerId);
+  }
 
   return { skipReapproval: true, autoPublished: true, status: "approved" };
 }

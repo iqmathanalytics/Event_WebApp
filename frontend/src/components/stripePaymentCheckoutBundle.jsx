@@ -11,6 +11,12 @@ import { Lock } from "lucide-react";
 import { getWalletCheckoutEnvironment, getWalletCheckoutHint } from "../utils/walletCheckoutHint";
 import { BRAND_NAME } from "../constants/brand";
 
+/**
+ * Apple Pay / Google Pay on ticket checkout (Express Checkout + Payment Element wallets).
+ * Card + Amazon Pay remain available either way.
+ */
+export const ENABLE_APPLE_GOOGLE_PAY = true;
+
 export const stripeAppearance = {
   theme: "stripe",
   variables: {
@@ -67,19 +73,25 @@ function PaymentForm({
     onBusyChange?.(submitting || paymentLocked);
   }, [submitting, paymentLocked, onBusyChange]);
 
+  const applePayInExpress = Boolean(ENABLE_APPLE_GOOGLE_PAY && expressMethods?.applePay);
+  const googlePayInExpress = Boolean(ENABLE_APPLE_GOOGLE_PAY && expressMethods?.googlePay);
   const expressReady = Boolean(
     expressMethods &&
-      (expressMethods.applePay ||
-        expressMethods.googlePay ||
+      (applePayInExpress ||
+        googlePayInExpress ||
         expressMethods.amazonPay ||
         expressMethods.link ||
         expressMethods.paypal)
   );
-  const applePayInExpress = Boolean(expressMethods?.applePay);
-  const googlePayInExpress = Boolean(expressMethods?.googlePay);
-  const walletHint = expressMethods != null ? getWalletCheckoutHint(expressMethods) : null;
+  const walletHint =
+    ENABLE_APPLE_GOOGLE_PAY && expressMethods != null
+      ? getWalletCheckoutHint(expressMethods)
+      : null;
 
   const expressPaymentMethodOrder = useMemo(() => {
+    if (!ENABLE_APPLE_GOOGLE_PAY) {
+      return ["amazonPay"];
+    }
     const { isIOS } = getWalletCheckoutEnvironment();
     return isIOS ? ["applePay", "googlePay", "amazonPay"] : ["googlePay", "applePay", "amazonPay"];
   }, []);
@@ -161,8 +173,8 @@ function PaymentForm({
               googlePay: "buy"
             },
             paymentMethods: {
-              applePay: "always",
-              googlePay: "always",
+              applePay: ENABLE_APPLE_GOOGLE_PAY ? "always" : "never",
+              googlePay: ENABLE_APPLE_GOOGLE_PAY ? "always" : "never",
               amazonPay: "auto",
               link: "never",
               paypal: "never"
@@ -200,8 +212,8 @@ function PaymentForm({
             options={{
               layout: { type: "accordion", defaultCollapsed: false, radios: "never" },
               wallets: {
-                applePay: applePayInExpress ? "never" : "auto",
-                googlePay: googlePayInExpress ? "never" : "auto"
+                applePay: !ENABLE_APPLE_GOOGLE_PAY || applePayInExpress ? "never" : "auto",
+                googlePay: !ENABLE_APPLE_GOOGLE_PAY || googlePayInExpress ? "never" : "auto"
               }
             }}
           />

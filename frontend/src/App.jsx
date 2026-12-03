@@ -231,6 +231,14 @@ function App() {
               </StaffCheckInRoute>
             }
           />
+          <Route
+            path="/check-in/link/:token"
+            element={
+              <SuspendedPage label="Loading check-in...">
+                <CheckInPage />
+              </SuspendedPage>
+            }
+          />
           <Route path="/dashboard/admin/verify-ticket" element={<RedirectLegacyVerifyTicket />} />
 
           <Route

@@ -38,6 +38,16 @@ const lines = [
 ];
 
 fs.writeFileSync(prodEnvPath, `${lines.join("\n")}\n`, "utf8");
+
+// Shell/process env wins over .env.production in Vite — clear poison from local tunnel/LAN testing.
+if (process.env.VITE_API_BASE_URL && process.env.VITE_API_BASE_URL !== PROD_API) {
+  console.warn(
+    `Clearing process.env.VITE_API_BASE_URL=${process.env.VITE_API_BASE_URL} (was overriding production).`
+  );
+  delete process.env.VITE_API_BASE_URL;
+}
+process.env.VITE_API_BASE_URL = PROD_API;
+
 console.log(`Wrote ${prodEnvPath}`);
 console.log(`VITE_API_BASE_URL=${PROD_API}`);
 console.log("Local frontend/.env is unchanged (localhost for npm run dev).");

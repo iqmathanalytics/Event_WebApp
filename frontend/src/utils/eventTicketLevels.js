@@ -194,6 +194,28 @@ export function cartTicketCount(cart) {
   return Object.values(cart || {}).reduce((sum, n) => sum + (Number(n) || 0), 0);
 }
 
+/** Why the current cart cannot be purchased, or "" when it can. */
+export function describeUnavailableCartLines(levels, cart) {
+  for (const level of levels || []) {
+    const qty = Number(cart?.[level.id]) || 0;
+    if (qty <= 0) {
+      continue;
+    }
+    const name = level.name || "This ticket";
+    if (!isTicketLevelSaleActive(level)) {
+      return `${name} is no longer on sale. Remove those tickets to continue.`;
+    }
+    const remaining = level.level_seats_remaining != null ? Number(level.level_seats_remaining) : null;
+    if (level.level_sold_out || (remaining != null && remaining <= 0)) {
+      return `${name} is sold out. Remove those tickets to continue.`;
+    }
+    if (remaining != null && qty > remaining) {
+      return `Only ${remaining} seat${remaining === 1 ? "" : "s"} left for ${name}. Reduce the quantity to continue.`;
+    }
+  }
+  return "";
+}
+
 export function computeCartSubtotal(levels, cart, totalDays) {
   const days = Math.max(1, Number(totalDays) || 1);
   const byId = new Map((levels || []).map((l) => [l.id, l]));

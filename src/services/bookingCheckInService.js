@@ -92,7 +92,23 @@ function assertActorCanAccessBooking(row, actor) {
   if (actor.type === "admin") {
     return;
   }
+
+  const bookingEventId = Number(row.event_id || 0);
   const organizerId = Number(row.event_organizer_id || row.organizer_id || 0);
+
+  if (actor.type === "link") {
+    const linkEventId = Number(actor.eventId || 0);
+    if (!linkEventId || !bookingEventId || linkEventId !== bookingEventId) {
+      throw new ApiError(403, "This check-in link is only valid for its assigned event.");
+    }
+    // Link must still belong to the current event organizer.
+    const ownerId = Number(actor.userId || 0);
+    if (!organizerId || !ownerId || organizerId !== ownerId) {
+      throw new ApiError(403, "This check-in link is no longer valid for the event.");
+    }
+    return;
+  }
+
   const actorId = Number(actor.userId || 0);
   if (!organizerId || !actorId || organizerId !== actorId) {
     throw new ApiError(403, "You can only check in guests for your own events.");
@@ -119,6 +135,15 @@ async function checkInBookingByCode({ rawCode, adminUserId = null, actor = null 
     const nowIso = new Date().toISOString();
     booking.checked_in_at = nowIso;
     booking.already_checked_in = true;
+  }
+
+  if (actor?.type === "link" && actor.linkId) {
+    try {
+      const { touchLinkLastUsed } = require("./eventCheckInLinkService");
+      await touchLinkLastUsed(actor.linkId);
+    } catch (_err) {
+      /* non-fatal */
+    }
   }
 
   return {

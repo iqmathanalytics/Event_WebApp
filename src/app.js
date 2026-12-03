@@ -70,6 +70,25 @@ const corsOptions = {
       callback(null, origin);
       return;
     }
+    // Local Wi‑Fi / LAN testing from a phone (private IPv4 only; never in production).
+    if (
+      nodeEnv !== "production" &&
+      /^http:\/\/((192\.168\.\d{1,3}\.\d{1,3})|(10\.\d{1,3}\.\d{1,3}\.\d{1,3})|(172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})):\d+$/.test(
+        origin
+      )
+    ) {
+      callback(null, origin);
+      return;
+    }
+    // Local HTTPS tunnels for mobile camera testing (ngrok / Cloudflare quick tunnels).
+    if (
+      nodeEnv !== "production" &&
+      (/^https:\/\/[a-z0-9-]+\.ngrok(-free)?\.app$/i.test(origin) ||
+        /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i.test(origin))
+    ) {
+      callback(null, origin);
+      return;
+    }
     callback(new Error("Not allowed by CORS"));
   },
   methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],

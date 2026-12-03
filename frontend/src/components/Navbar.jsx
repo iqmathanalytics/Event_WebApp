@@ -146,6 +146,11 @@ function Navbar({
     !location.pathname.startsWith("/booking") &&
     location.pathname !== "/privacy" &&
     location.pathname !== "/terms";
+  // Mobile menu should still offer cities on the user profile/dashboard.
+  const showMobileCityFilter =
+    showGlobalCityFilter ||
+    location.pathname.startsWith("/dashboard/user") ||
+    location.pathname === "/dashboard/organizer";
   const filteredCities = useMemo(() => {
     const query = cityMenuQuery.trim().toLowerCase();
     if (!query) {
@@ -412,17 +417,40 @@ function Navbar({
                     >
                       <div className="shrink-0 border-b border-slate-200 px-3 py-3">
                         <div className="flex items-center justify-between gap-3">
-                          <div>
+                          <div className="min-w-0">
                             <p className="text-xs font-semibold text-slate-500">Navigation</p>
                             <p className="text-lg font-bold leading-tight text-slate-900">Menu</p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => setIsMenuOpen(false)}
-                            className="inline-flex min-h-11 items-center rounded-full border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800"
-                          >
-                            Close
-                          </button>
+                          {isAuthenticated ? (
+                            <div className="flex shrink-0 items-center gap-2">
+                              <Link
+                                to={isAdmin ? "/dashboard/admin" : "/dashboard/user"}
+                                onClick={() => setIsMenuOpen(false)}
+                                className="inline-flex min-h-11 items-center justify-center rounded-full border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800"
+                              >
+                                Dashboard
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  logout();
+                                  setIsMenuOpen(false);
+                                }}
+                                className="inline-flex min-h-11 items-center justify-center rounded-full bg-slate-900 px-3 text-sm font-semibold text-white"
+                              >
+                                Logout
+                              </button>
+                            </div>
+                          ) : (
+                            <Link
+                              to="/login"
+                              onClick={() => setIsMenuOpen(false)}
+                              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-brand-600 px-3 text-sm font-semibold text-white"
+                            >
+                              <FiUser />
+                              Sign In
+                            </Link>
+                          )}
                         </div>
 
                         <nav className="mt-3 grid grid-cols-3 gap-2">
@@ -451,7 +479,7 @@ function Navbar({
                             </div>
                           </div>
                         ) : null}
-                        {showGlobalCityFilter ? (
+                        {showMobileCityFilter ? (
                         <div className="flex min-h-0 flex-1 flex-col gap-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-3">
                           <div className="flex shrink-0 items-center justify-between gap-2">
                             <p className="text-sm font-semibold text-slate-800">City</p>
@@ -510,39 +538,6 @@ function Navbar({
                           </div>
                         </div>
                         ) : null}
-
-                        <div className="mt-auto shrink-0 space-y-2">
-                          {isAuthenticated ? (
-                            <div className="grid grid-cols-2 gap-2">
-                              <Link
-                                to={isAdmin ? "/dashboard/admin" : "/dashboard/user"}
-                                onClick={() => setIsMenuOpen(false)}
-                                className="inline-flex min-h-11 items-center justify-center rounded-full border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-800"
-                              >
-                                Dashboard
-                              </Link>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  logout();
-                                  setIsMenuOpen(false);
-                                }}
-                                className="inline-flex min-h-11 items-center justify-center rounded-full bg-slate-900 px-3 text-sm font-semibold text-white"
-                              >
-                                Logout
-                              </button>
-                            </div>
-                          ) : (
-                            <Link
-                              to="/login"
-                              onClick={() => setIsMenuOpen(false)}
-                              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-brand-600 px-3 text-sm font-semibold text-white"
-                            >
-                              <FiUser />
-                              Sign In
-                            </Link>
-                          )}
-                        </div>
                       </div>
                     </motion.div>
                   </div>

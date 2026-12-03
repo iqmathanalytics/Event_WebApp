@@ -67,6 +67,7 @@ import {
   cartTicketCount,
   computeCartSubtotal,
   createEmptyCart,
+  describeUnavailableCartLines,
   getCheckoutTicketLevels
 } from "../utils/eventTicketLevels";
 import {
@@ -531,17 +532,20 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
     restoredFromDraftRef.current = true;
     const restoredDates = normalizeDateList(draft.selectedDates || []).filter((d) => dates.includes(d));
     const datesForCart = restoredDates.length ? restoredDates : normalizeDateList([dates[0]]);
-    const cap = maxTicketsForBooking(event);
     const levelsForDraft = getCheckoutTicketLevels(event);
     let cart = cartFromItems(levelsForDraft, draft.ticketItems);
-    const draftGuests = cartTicketCount(cart);
     if (isReservedSeating(event)) {
       cart = createEmptyCart(levelsForDraft);
-    } else if (draftGuests < 1) {
-      const legacyGuests = Math.min(cap > 0 ? cap : 50, Math.max(1, Number(draft.attendeeCount) || 1));
-      cart = { ...createEmptyCart(levelsForDraft) };
-      if (levelsForDraft[0]) {
-        cart[levelsForDraft[0].id] = legacyGuests;
+    } else if (cartTicketCount(cart) < 1 && draft.ticketCart && typeof draft.ticketCart === "object") {
+      const fromMap = createEmptyCart(levelsForDraft);
+      levelsForDraft.forEach((level) => {
+        const qty = Number(draft.ticketCart[level.id]);
+        if (Number.isFinite(qty) && qty > 0) {
+          fromMap[level.id] = Math.min(50, Math.floor(qty));
+        }
+      });
+      if (cartTicketCount(fromMap) > 0) {
+        cart = fromMap;
       }
     }
 
@@ -568,7 +572,11 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
     }
     const returningFromStripe =
       stripeReturn.isPaymentReturn && stripeReturn.paymentIntentId && stripeReturn.redirectStatus;
-    if (draft.step === "confirm" && !returningFromStripe) {
+    if (
+      draft.step === "confirm" &&
+      !returningFromStripe &&
+      !describeUnavailableCartLines(levelsForDraft, cart)
+    ) {
       setStep("confirm");
     }
 
@@ -728,6 +736,24 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
     sponsorCart,
     bookAsSponsor
   ]);
+
+  const cartProblem = useMemo(() => {
+    if (reservedSeating) {
+      return "";
+    }
+    return (
+      describeUnavailableCartLines(paidLevels, ticketCart) ||
+      describeUnavailableCartLines(sponsorLevels, sponsorCart)
+    );
+  }, [reservedSeating, paidLevels, ticketCart, sponsorLevels, sponsorCart]);
+
+  useEffect(() => {
+    if (!cartProblem || step !== "confirm" || submitting || paymentModalOpen) {
+      return;
+    }
+    setError(cartProblem);
+    setStep("form");
+  }, [cartProblem, step, submitting, paymentModalOpen]);
 
   const sponsorTicketCount = useMemo(
     () => (canUseSponsorTickets ? cartTicketCount(sponsorCart) : 0),
@@ -1225,6 +1251,8 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
       if (!selectedSeats.length || !seatsioHoldToken) {
         return "Choose your seats on the seating chart.";
       }
+    } else if (cartProblem) {
+      return cartProblem;
     } else if (!Number.isFinite(attendeeCount) || attendeeCount < 1) {
       return "Select at least one ticket.";
     }
@@ -1256,6 +1284,7 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
     selectedDates,
     maxTickets,
     ticketCart,
+    cartProblem,
     ticketLevels.length,
     guestMode,
     firstName,
@@ -1699,7 +1728,7 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
           type="button"
           disabled={
             (step === "confirm" && (submitting || paymentModalOpen)) ||
-            (step !== "confirm" && attendeeCount <= 0)
+            (step !== "confirm" && (attendeeCount <= 0 || Boolean(cartProblem)))
           }
           onClick={() => {
             if (step === "confirm") {
@@ -2056,6 +2085,11 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
                   />
                 </div>
               ) : null}
+              {cartProblem ? (
+                <p className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-center text-xs font-semibold text-rose-800">
+                  {cartProblem}
+                </p>
+              ) : null}
               <p className="mt-3 text-center text-xs font-medium text-slate-500 lg:text-[11px]">Max 50 tickets per order</p>
             </>
           ) : (
@@ -2217,8 +2251,9 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
       <button
         ref={primaryActionRef}
         type="button"
+        disabled={attendeeCount <= 0 || Boolean(cartProblem)}
         onClick={onContinueToConfirm}
-        className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-[#E31C5F] py-3.5 text-center text-base font-semibold text-white transition hover:bg-[#D70466] lg:min-h-0"
+        className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-[#E31C5F] py-3.5 text-center text-base font-semibold text-white transition hover:bg-[#D70466] disabled:cursor-not-allowed disabled:opacity-60 lg:min-h-0"
       >
         Book tickets
       </button>

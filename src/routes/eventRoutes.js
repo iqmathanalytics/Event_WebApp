@@ -34,6 +34,12 @@ const {
   vendorHitSchema,
   eventIdParamsSchema: vendorEventIdParamsSchema
 } = require("../validators/eventVendorShareValidator");
+const {
+  eventIdParamsSchema: checkInLinkEventIdParamsSchema,
+  createCheckInLinkSchema,
+  checkInLinkIdParamsSchema
+} = require("../validators/eventCheckInLinkValidator");
+const eventCheckInLinkController = require("../controllers/eventCheckInLinkController");
 const { publicCacheMiddleware } = require("../middleware/publicCacheMiddleware");
 
 const router = express.Router();
@@ -113,6 +119,42 @@ router.get(
   organizerAccessMiddleware,
   seatingController.getOrganizerDesignerBootstrap
 );
+router.get(
+  "/:eventId/check-in-links",
+  authMiddleware,
+  organizerAccessMiddleware,
+  validateRequest(checkInLinkEventIdParamsSchema),
+  eventCheckInLinkController.listLinks
+);
+router.post(
+  "/:eventId/check-in-links",
+  authMiddleware,
+  organizerAccessMiddleware,
+  validateRequest(createCheckInLinkSchema),
+  eventCheckInLinkController.createLink
+);
+router.post(
+  "/:eventId/check-in-links/:linkId/revoke",
+  authMiddleware,
+  organizerAccessMiddleware,
+  validateRequest(checkInLinkIdParamsSchema),
+  eventCheckInLinkController.revokeLink
+);
+router.post(
+  "/:eventId/check-in-links/:linkId/activate",
+  authMiddleware,
+  organizerAccessMiddleware,
+  validateRequest(checkInLinkIdParamsSchema),
+  eventCheckInLinkController.activateLink
+);
+router.delete(
+  "/:eventId/check-in-links/:linkId",
+  authMiddleware,
+  organizerAccessMiddleware,
+  validateRequest(checkInLinkIdParamsSchema),
+  eventCheckInLinkController.deleteLink
+);
+
 router.get(
   "/:eventId/analytics-shares",
   authMiddleware,
