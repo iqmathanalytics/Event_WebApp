@@ -24,6 +24,33 @@ export function buildListingPublicSlug(titleOrName, id) {
   return `${base.slice(0, maxBase)}${suffix}`;
 }
 
+/**
+ * True when a URL :slug param already refers to this loaded listing
+ * (exact public_slug, bare id, or any *- {id} legacy slug).
+ */
+export function listingParamMatches(listing, param) {
+  if (!listing || param == null || param === "") {
+    return false;
+  }
+  const raw = String(param).trim();
+  if (!raw) {
+    return false;
+  }
+  const publicSlug = listing.public_slug || listing.publicSlug;
+  if (publicSlug && publicSlug === raw) {
+    return true;
+  }
+  const id = Number(listing.id);
+  if (!Number.isFinite(id) || id <= 0) {
+    return false;
+  }
+  if (raw === String(id)) {
+    return true;
+  }
+  const match = raw.match(/-(\d+)$/);
+  return Boolean(match && Number(match[1]) === id);
+}
+
 export function eventDetailPath(event) {
   if (!event) {
     return "/events";

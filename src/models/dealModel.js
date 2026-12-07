@@ -384,13 +384,7 @@ async function updateDealByCreator({ id, createdBy, payload }) {
        WHERE id = ? AND created_by = ?`,
       [...values, id, createdBy]
     );
-    if (result.affectedRows > 0 && payload.title) {
-      try {
-        await setPublicSlug("deals", id, payload.title);
-      } catch (_err) {
-        /* ignore */
-      }
-    }
+    // Keep public_slug stable after create so shared links do not drift when the title changes.
     return result.affectedRows > 0;
   } catch (err) {
     if (err?.code !== "ER_BAD_FIELD_ERROR") {

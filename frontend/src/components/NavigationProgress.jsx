@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import { AnimatePresence, useReducedMotion } from "framer-motion";
 import { useRouteContentReadyContext } from "../context/RouteContentReadyContext";
 import { shouldShowHomeSplash } from "../utils/homeSplashPolicy";
+import { CANONICAL_LISTING_REDIRECT_STATE } from "../utils/useCanonicalListingUrl";
 import AppLoadingOverlay from "./AppLoadingOverlay";
 
 const MIN_OVERLAY_AFTER_READY_MS = 120;
@@ -45,9 +46,14 @@ function NavigationProgress() {
       return undefined;
     }
 
+    // Canonical slug rewrite only (same listing) — keep the page visible, no second overlay.
+    if (location.state?.[CANONICAL_LISTING_REDIRECT_STATE]) {
+      return undefined;
+    }
+
     setOverlay({ key: location.key, startedAt: Date.now() });
     return undefined;
-  }, [location.key, location.pathname, location.search]);
+  }, [location.key, location.pathname, location.search, location.state]);
 
   useEffect(() => {
     if (!overlay) {

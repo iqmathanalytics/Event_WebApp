@@ -1,4 +1,4 @@
-﻿import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Armchair, Ticket } from "lucide-react";
 import PastEventTicketsNotice from "./PastEventTicketsNotice";
@@ -1681,7 +1681,7 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
       const buttonBox = node.getBoundingClientRect();
       const checkout = document.getElementById("event-ticket-checkout");
       const checkoutBox = checkout ? checkout.getBoundingClientRect() : null;
-      // Reserve space for bottom nav (~4.75rem) + sticky CTA so “visible” means usable, not covered.
+      // Reserve space for bottom nav (~4rem) + sticky CTA so “visible” means usable, not covered.
       const chromeBottom = 140;
       const chromeTop = 96;
       const buttonVisible =
@@ -1713,7 +1713,7 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
   const phoneCheckoutAction = pinCheckoutAction ? (
     <div
       className="fixed inset-x-0 z-[46] px-3 lg:hidden"
-      style={{ bottom: "calc(4.75rem + env(safe-area-inset-bottom))" }}
+      style={{ bottom: "calc(4rem + env(safe-area-inset-bottom))" }}
     >
       <div className="mx-auto flex w-full max-w-lg min-w-0 items-center gap-3 rounded-2xl border border-slate-200 bg-white/95 px-3 py-2 shadow-soft backdrop-blur">
         <div className="min-w-0 flex-1">

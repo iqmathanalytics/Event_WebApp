@@ -297,13 +297,7 @@ async function updateInfluencerByCreator({ id, createdBy, payload }) {
        WHERE id = ? AND created_by = ?`,
       [...values, id, createdBy]
     );
-    if (result.affectedRows > 0 && payload.name) {
-      try {
-        await setPublicSlug("influencers", id, payload.name);
-      } catch (_err) {
-        /* ignore */
-      }
-    }
+    // Keep public_slug stable after create so shared links do not drift when the name changes.
     return result.affectedRows > 0;
   } catch (err) {
     if (err?.code !== "ER_BAD_FIELD_ERROR") {
@@ -315,13 +309,6 @@ async function updateInfluencerByCreator({ id, createdBy, payload }) {
        WHERE id = ? AND created_by = ?`,
       [...values, id, createdBy]
     );
-    if (result.affectedRows > 0 && payload.name) {
-      try {
-        await setPublicSlug("influencers", id, payload.name);
-      } catch (_err) {
-        /* ignore */
-      }
-    }
     return result.affectedRows > 0;
   }
 }

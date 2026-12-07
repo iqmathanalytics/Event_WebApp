@@ -950,13 +950,7 @@ async function updateEventByOrganizer({ eventId, organizerId, updates }) {
      WHERE id = ? AND organizer_id = ?`,
     [...values, eventId, organizerId]
   );
-  if (result.affectedRows > 0 && updates.title) {
-    try {
-      await setPublicSlug("events", eventId, updates.title);
-    } catch (_err) {
-      /* ignore */
-    }
-  }
+  // Keep public_slug stable after create so shared links do not drift when the title changes.
   return result.affectedRows > 0;
 }
 

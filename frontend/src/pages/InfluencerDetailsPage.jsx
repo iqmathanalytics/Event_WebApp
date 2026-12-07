@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { absoluteListingUrl, influencerDetailPath } from "../utils/listingPaths";
+import { absoluteListingUrl, influencerDetailPath, listingParamMatches } from "../utils/listingPaths";
 import ShareListingButton from "../components/ShareListingButton";
 import ListingFavoriteButton from "../components/ListingFavoriteButton";
 import { useCanonicalListingUrl } from "../utils/useCanonicalListingUrl";
@@ -218,6 +218,8 @@ export default function InfluencerDetailsPage() {
 
   const influencerId = influencer?.id != null ? Number(influencer.id) : null;
 
+  const loadedListingRef = useRef(null);
+
   useCanonicalListingUrl(influencer, influencerDetailPath);
 
   const social = useMemo(() => {
@@ -276,6 +278,13 @@ export default function InfluencerDetailsPage() {
 
   useEffect(() => {
     let active = true;
+
+    const cached = loadedListingRef.current;
+    if (cached && listingParamMatches(cached, slug)) {
+      setLoading(false);
+      return undefined;
+    }
+
     async function load() {
       try {
         setLoading(true);
@@ -285,13 +294,16 @@ export default function InfluencerDetailsPage() {
           fetchInfluencerMedia(slug)
         ]);
         if (!active) return;
-        setInfluencer(detailsRes?.data || null);
+        const next = detailsRes?.data || null;
+        setInfluencer(next);
+        loadedListingRef.current = next;
         setMedia(mediaRes?.data || []);
-        if (!detailsRes?.data) {
+        if (!next) {
           setErrMsg("Creator not found.");
         }
       } catch (err) {
         if (!active) return;
+        loadedListingRef.current = null;
         setErrMsg(err?.response?.data?.message || "Could not load influencer details.");
       } finally {
         if (active) setLoading(false);
@@ -709,7 +721,7 @@ export default function InfluencerDetailsPage() {
       {showSocialBar ? (
         <div
           className="fixed inset-x-0 z-[46] px-3 lg:hidden"
-          style={{ bottom: "calc(4.75rem + env(safe-area-inset-bottom))" }}
+          style={{ bottom: "calc(4rem + env(safe-area-inset-bottom))" }}
         >
           <div className="mx-auto flex w-full max-w-lg items-center gap-3 rounded-2xl border border-slate-200 bg-white/95 px-3 py-2 shadow-soft backdrop-blur">
             <p className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">Social pages</p>

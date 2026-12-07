@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router-dom";
-import { absoluteListingUrl, dealDetailPath } from "../utils/listingPaths";
+import { absoluteListingUrl, dealDetailPath, listingParamMatches } from "../utils/listingPaths";
 import ShareListingButton from "../components/ShareListingButton";
 import ListingFavoriteButton from "../components/ListingFavoriteButton";
 import { useCanonicalListingUrl } from "../utils/useCanonicalListingUrl";
@@ -22,23 +22,34 @@ function DealDetailsPage() {
   const [error, setError] = useState("");
   const [showClaimBar, setShowClaimBar] = useState(false);
   const claimRef = useRef(null);
+  const loadedListingRef = useRef(null);
 
   useCanonicalListingUrl(deal, dealDetailPath);
 
   useEffect(() => {
     let active = true;
+
+    const cached = loadedListingRef.current;
+    if (cached && listingParamMatches(cached, slug)) {
+      setLoading(false);
+      return undefined;
+    }
+
     async function loadDeal() {
       try {
         setLoading(true);
         setError("");
         const response = await fetchDealById(slug);
         if (active) {
-          setDeal(response?.data || null);
+          const next = response?.data || null;
+          setDeal(next);
+          loadedListingRef.current = next;
           void trackDealView?.(slug);
         }
       } catch (_err) {
         if (active) {
           setDeal(null);
+          loadedListingRef.current = null;
           setError("Could not load this deal.");
         }
       } finally {
@@ -345,7 +356,7 @@ function DealDetailsPage() {
       {showClaimBar && (guestLocked || deal.deal_link) ? (
         <div
           className="fixed inset-x-0 z-[46] px-3 lg:hidden"
-          style={{ bottom: "calc(4.75rem + env(safe-area-inset-bottom))" }}
+          style={{ bottom: "calc(4rem + env(safe-area-inset-bottom))" }}
         >
           <div className="mx-auto flex w-full max-w-lg items-center gap-3 rounded-2xl border border-slate-200 bg-white/95 px-3 py-2 shadow-soft backdrop-blur">
             <div className="min-w-0 flex-1">

@@ -6,8 +6,14 @@ const rawConfiguredBaseURL = (import.meta.env.VITE_API_BASE_URL || "").trim().re
 const looksLikePrivateDevApi = /^https?:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/i.test(
   rawConfiguredBaseURL
 );
+/** Shell/deploy env often leaks production VITE_API_BASE_URL into `vite` — that breaks local CORS/sign-in. */
+const looksLikeRemoteProdApi = /bookmytickets\.us/i.test(rawConfiguredBaseURL);
 const configuredBaseURL =
-  import.meta.env.PROD && looksLikePrivateDevApi ? "" : rawConfiguredBaseURL;
+  import.meta.env.PROD && looksLikePrivateDevApi
+    ? ""
+    : !import.meta.env.PROD && looksLikeRemoteProdApi
+      ? ""
+      : rawConfiguredBaseURL;
 const sameOriginProdBaseURL =
   typeof window !== "undefined"
     ? `${window.location.origin}/api`

@@ -1,5 +1,5 @@
 import { Link, useLocation, useParams } from "react-router-dom";
-import { absoluteListingUrl, eventDetailPath } from "../utils/listingPaths";
+import { absoluteListingUrl, eventDetailPath, listingParamMatches } from "../utils/listingPaths";
 import ShareListingButton from "../components/ShareListingButton";
 import ListingFavoriteButton from "../components/ListingFavoriteButton";
 import BecomeSponsorButton from "../components/BecomeSponsorButton";
@@ -8,7 +8,7 @@ import EventSponsorContactDetails from "../components/EventSponsorContactDetails
 import HomeSpotlightChip from "../components/HomeSpotlightChip";
 import { LandingTagList } from "../components/ListingTagIcon";
 import { useCanonicalListingUrl } from "../utils/useCanonicalListingUrl";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { FiCalendar, FiClock, FiMapPin, FiUser, FiYoutube } from "react-icons/fi";
 import { BookOpen, CheckCircle, Clock, Globe, Mic, Ticket, Users } from "lucide-react";
@@ -123,54 +123,25 @@ function getEmbedMapUrl(googleMapsLink, venueName, venueAddress) {
   return `https://www.google.com/maps?q=${encodeURIComponent(fallback)}&output=embed`;
 }
 
+/** Desktop-only action row (top-right of the details card). Phones use inline Like / Share by the city label. */
 function EventDetailActionRow({ children }) {
-  const rowRef = useRef(null);
-  const [icons, setIcons] = useState(false);
-
-  useLayoutEffect(() => {
-    const row = rowRef.current;
-    if (!row) {
-      return undefined;
-    }
-    const measure = () => {
-      if (window.matchMedia("(min-width: 1024px)").matches || row.clientWidth < 8) {
-        setIcons(false);
-        return;
-      }
-      const compact = row.classList.contains("is-icons");
-      row.classList.remove("is-icons");
-      const textFits = row.scrollWidth <= row.clientWidth + 2;
-      if (compact) {
-        row.classList.add("is-icons");
-      }
-      setIcons(!textFits);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(row);
-    let cancelled = false;
-    document.fonts?.ready?.then(() => {
-      if (!cancelled) {
-        measure();
-      }
-    });
-    return () => {
-      cancelled = true;
-      observer.disconnect();
-    };
-  }, [children]);
-
   return (
-    <div
-      ref={rowRef}
-      className={`event-detail-actions mb-3 flex min-w-0 flex-nowrap items-center gap-1.5 overflow-x-hidden lg:absolute lg:right-6 lg:top-6 lg:mb-0 lg:max-w-[18rem] lg:gap-2 lg:overflow-visible lg:justify-end ${
-        icons ? "is-icons" : ""
-      }`}
-    >
+    <div className="event-detail-actions hidden min-w-0 flex-nowrap items-center lg:absolute lg:right-6 lg:top-6 lg:flex lg:max-w-[18rem] lg:justify-end lg:gap-2 lg:overflow-visible">
       {children}
     </div>
   );
 }
+
+function MobileInfoIcon({ Icon }) {
+  return (
+    <span className="grid h-9 w-9 shrink-0 place-content-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-brand-100">
+      <Icon className="h-4 w-4" aria-hidden />
+    </span>
+  );
+}
+
+const MOBILE_INFO_LABEL = "text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400";
+const MOBILE_INFO_VALUE = "text-[13px] font-semibold leading-snug text-slate-900";
 
 function EventDetailsPage() {
   const { slug } = useParams();
@@ -185,6 +156,7 @@ function EventDetailsPage() {
   const [showMobileBookBar, setShowMobileBookBar] = useState(false);
   const [detailChapter, setDetailChapter] = useState("story");
   const checkoutRef = useRef(null);
+  const loadedListingRef = useRef(null);
   const ownerPreview = Boolean(location.state?.ownerPreview);
 
   useCanonicalListingUrl(event, eventDetailPath);
@@ -192,14 +164,26 @@ function EventDetailsPage() {
   useEffect(() => {
     let active = true;
 
+    const cached = loadedListingRef.current;
+    if (
+      cached?.listing &&
+      cached.ownerPreview === ownerPreview &&
+      listingParamMatches(cached.listing, slug)
+    ) {
+      setLoading(false);
+      return undefined;
+    }
+
     async function loadEvent() {
       try {
         setLoading(true);
         setError(null);
         const response = await fetchEventById(slug, { ownerPreview });
         if (active) {
-          setEvent(response?.data || null);
-          if (!response?.data) {
+          const next = response?.data || null;
+          setEvent(next);
+          loadedListingRef.current = next ? { listing: next, ownerPreview } : null;
+          if (!next) {
             setError({
               code: "EVENT_NOT_FOUND",
               title: "Event not found",
@@ -211,6 +195,7 @@ function EventDetailsPage() {
       } catch (err) {
         if (active) {
           setEvent(null);
+          loadedListingRef.current = null;
           setError(resolveEventLoadError(err));
         }
       } finally {
@@ -430,10 +415,13 @@ function EventDetailsPage() {
   const eventHasEnded = isEventPast(event);
   const aboutText = event.description || "No event description provided yet.";
 
-  const metaCard =
-    "rounded-xl border border-slate-100 bg-gradient-to-b from-slate-50/95 to-white p-3 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.7)] lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none";
-  const metaValue = "font-semibold text-slate-900";
   const durationText = formatEventDuration(event.duration_hours, event.duration_minutes);
+  const mobileFacts = [
+    { key: "duration", label: "Duration", value: durationText, Icon: Clock },
+    { key: "age", label: "Age", value: event.age_limit || "All Ages", Icon: Users },
+    { key: "languages", label: "Languages", value: event.languages, Icon: Globe },
+    { key: "genres", label: "Genres", value: event.genres, Icon: Mic }
+  ].filter((fact) => String(fact.value || "").trim());
   const promoVideos = parsePromoVideoUrls(event.promo_video_urls);
   const hasPromoVideos = promoVideos.length > 0;
   const phoneChapter = (id) => (detailChapter === id ? "" : "max-lg:hidden");
@@ -448,6 +436,40 @@ function EventDetailsPage() {
       checkoutRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   };
+
+  const renderEventActionControls = () => (
+    <>
+      <ListingFavoriteButton
+        listingType="event"
+        listingId={event.id}
+        embedded
+        label="Like"
+        className="event-action-btn"
+      />
+      {event.sponsor_inquiry_enabled &&
+      (event.sponsor_contact_email || event.sponsor_contact_phone) ? (
+        <BecomeSponsorButton
+          email={event.sponsor_contact_email}
+          phone={event.sponsor_contact_phone}
+          eventTitle={event.title}
+        />
+      ) : null}
+      {event.influencer_partner_enabled &&
+      (event.influencer_partner_contact_email || event.influencer_partner_contact_phone) ? (
+        <BecomeInfluencerPartnerButton
+          email={event.influencer_partner_contact_email}
+          phone={event.influencer_partner_contact_phone}
+          eventTitle={event.title}
+        />
+      ) : null}
+      <ShareListingButton
+        url={absoluteListingUrl(eventDetailPath(event))}
+        title={event.title}
+        listingType="event"
+        className="event-action-btn inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200/90 bg-white/95 px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm ring-1 ring-slate-900/[0.03] backdrop-blur-sm transition hover:border-slate-300 hover:bg-white hover:text-slate-900 hover:shadow-md lg:px-3 lg:min-h-0"
+      />
+    </>
+  );
 
   return (
     <motion.div
@@ -475,55 +497,41 @@ function EventDetailsPage() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(300px,400px)] lg:items-start lg:gap-8">
         <div className="relative rounded-2xl border border-slate-200/90 bg-white p-4 shadow-soft ring-1 ring-slate-900/[0.04] sm:p-5 lg:rounded-3xl lg:border-slate-200 lg:p-6 lg:shadow-sm lg:ring-0">
-          <EventDetailActionRow>
-            <ListingFavoriteButton
-              listingType="event"
-              listingId={event.id}
-              embedded
-              label="Like"
-              className="event-action-btn"
-            />
-            {event.sponsor_inquiry_enabled &&
-            (event.sponsor_contact_email || event.sponsor_contact_phone) ? (
-              <BecomeSponsorButton
-                email={event.sponsor_contact_email}
-                phone={event.sponsor_contact_phone}
-                eventTitle={event.title}
+          <EventDetailActionRow>{renderEventActionControls()}</EventDetailActionRow>
+          <div className="mb-1 flex items-center justify-between gap-3 lg:mb-2 lg:block">
+            <p
+              className={`min-w-0 truncate text-xs font-bold uppercase tracking-[0.16em] text-slate-500 lg:whitespace-normal lg:text-sm lg:font-normal lg:tracking-normal ${
+                event.sponsor_inquiry_enabled || event.influencer_partner_enabled
+                  ? "lg:pr-80"
+                  : "lg:pr-32"
+              }`}
+            >
+              {event.city_name || "City"}
+            </p>
+            <div className="flex shrink-0 items-center gap-2 lg:hidden">
+              <ListingFavoriteButton
+                listingType="event"
+                listingId={event.id}
+                embedded
+                className="!h-10 !w-10"
               />
-            ) : null}
-            {event.influencer_partner_enabled &&
-            (event.influencer_partner_contact_email || event.influencer_partner_contact_phone) ? (
-              <BecomeInfluencerPartnerButton
-                email={event.influencer_partner_contact_email}
-                phone={event.influencer_partner_contact_phone}
-                eventTitle={event.title}
+              <ShareListingButton
+                url={absoluteListingUrl(eventDetailPath(event))}
+                title={event.title}
+                listingType="event"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200/90 bg-white/95 text-slate-700 shadow-sm ring-1 ring-slate-900/[0.03] transition active:scale-95 [&_.event-action-label]:sr-only"
               />
-            ) : null}
-            <ShareListingButton
-              url={absoluteListingUrl(eventDetailPath(event))}
-              title={event.title}
-              listingType="event"
-              className="event-action-btn inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200/90 bg-white/95 px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm ring-1 ring-slate-900/[0.03] backdrop-blur-sm transition hover:border-slate-300 hover:bg-white hover:text-slate-900 hover:shadow-md lg:px-3 lg:min-h-0"
-            />
-          </EventDetailActionRow>
-          <p
-            className={`mb-1 text-xs font-bold uppercase tracking-[0.16em] text-slate-500 lg:mb-2 lg:text-sm lg:font-normal lg:tracking-normal ${
-              event.sponsor_inquiry_enabled || event.influencer_partner_enabled
-                ? "lg:pr-80"
-                : "lg:pr-32"
-            }`}
-          >
-            {event.city_name || "City"}
-          </p>
+            </div>
+          </div>
           <h1
-            className={`text-[1.35rem] font-bold leading-[1.2] tracking-tight text-slate-900 sm:text-2xl lg:text-3xl ${
+            className={`text-[1.15rem] font-bold leading-[1.2] tracking-tight text-slate-900 sm:text-2xl lg:text-3xl ${
               event.sponsor_inquiry_enabled || event.influencer_partner_enabled ? "lg:pr-80" : "lg:pr-8"
             }`}
           >
             {event.title}
           </h1>
 
-          <div className="sticky top-20 z-30 -mx-4 mt-4 border-y border-slate-200/80 bg-white/95 px-3 py-2 backdrop-blur sm:top-24 sm:-mx-5 lg:hidden">
+          <div className="sticky top-16 z-30 -mx-4 mt-3 border-y border-slate-200/80 bg-white/95 px-3 py-2 backdrop-blur sm:top-20 sm:-mx-5 lg:hidden">
             <div role="tablist" aria-label="Event chapters" className="grid grid-cols-2 gap-1 rounded-full bg-slate-100 p-1">
               {eventChapters.map(({ id, label, Icon, accent }) => {
                 const selected = detailChapter === id;
@@ -560,50 +568,74 @@ function EventDetailsPage() {
           ) : null}
 
           {Array.isArray(event.tags) && event.tags.length ? (
-            <div className="mt-3">
+            <div className="mt-3 hidden lg:block">
               <LandingTagList
                 tags={event.tags}
                 classFor={() =>
                   "rounded-full border border-slate-200/90 bg-slate-50 px-2.5 py-0.5 text-[10px] font-semibold text-slate-700 lg:px-3 lg:py-1 lg:text-[11px]"
                 }
+                mobileClassName="hidden"
                 desktopClassName="hidden flex-wrap items-center gap-2 lg:flex"
               />
             </div>
           ) : null}
 
-          <div className="mt-4 grid grid-cols-2 gap-2 text-[13px] leading-snug lg:mt-4 lg:grid-cols-2 lg:gap-3 lg:text-sm">
-            <div className={metaCard}>
-              <p className="flex items-start gap-2 text-slate-600">
-                <FiCalendar className="mt-0.5 shrink-0 text-brand-600 lg:text-slate-500" />
-                <span className={metaValue}>{formatEventScheduleLabel(event)}</span>
-              </p>
+          <section
+            aria-label="Event details"
+            className="mt-3 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:mt-4"
+          >
+            <div className="grid grid-cols-2 divide-x divide-slate-100">
+              <div className="flex min-w-0 items-center gap-2.5 px-3.5 py-3">
+                <MobileInfoIcon Icon={FiCalendar} />
+                <div className="min-w-0">
+                  <p className={MOBILE_INFO_LABEL}>Date</p>
+                  <p className={`truncate ${MOBILE_INFO_VALUE}`}>{formatEventScheduleLabel(event)}</p>
+                </div>
+              </div>
+              <div className="flex min-w-0 items-center gap-2.5 px-3.5 py-3">
+                <MobileInfoIcon Icon={FiClock} />
+                <div className="min-w-0">
+                  <p className={MOBILE_INFO_LABEL}>Time</p>
+                  <p className={`truncate ${MOBILE_INFO_VALUE}`}>{formatTime12Hour(event.event_time)}</p>
+                </div>
+              </div>
             </div>
-            <div className={metaCard}>
-              <p className="flex items-start gap-2 text-slate-600">
-                <FiClock className="mt-0.5 shrink-0 text-brand-600 lg:text-slate-500" />
-                <span className={metaValue}>{formatTime12Hour(event.event_time)}</span>
-              </p>
-            </div>
-            <div className={`col-span-2 ${metaCard} lg:col-span-1`}>
-              <p className="flex items-start gap-2 text-slate-600">
-                <FiMapPin className="mt-0.5 shrink-0 text-brand-600 lg:text-slate-500" />
-                <span className={`line-clamp-2 lg:line-clamp-none ${metaValue}`}>
-                  <span>{venueName}</span>
+
+            <div className="grid border-t border-slate-100 lg:grid-cols-2 lg:divide-x lg:divide-slate-100">
+              <div className="flex items-start gap-2.5 px-3.5 py-3">
+                <MobileInfoIcon Icon={FiMapPin} />
+                <div className="min-w-0 flex-1">
+                  <p className={MOBILE_INFO_LABEL}>Venue</p>
+                  <p className={`break-words ${MOBILE_INFO_VALUE}`}>{venueName}</p>
                   {event.venue_address ? (
-                    <span className="mt-0.5 block text-xs font-medium text-slate-500">{event.venue_address}</span>
+                    <p className="mt-0.5 break-words text-xs font-medium text-slate-500">{event.venue_address}</p>
                   ) : null}
-                </span>
-              </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-2.5 border-t border-slate-100 px-3.5 py-3 lg:border-t-0">
+                <MobileInfoIcon Icon={FiUser} />
+                <div className="min-w-0 flex-1">
+                  <p className={MOBILE_INFO_LABEL}>Hosted by</p>
+                  <p className={`break-words ${MOBILE_INFO_VALUE}`}>{event.organizer_name || "Event Organizer"}</p>
+                </div>
+              </div>
             </div>
-            <div className={`col-span-2 ${metaCard} lg:col-span-1`}>
-              <p className="flex items-start gap-2 text-slate-600">
-                <FiUser className="mt-0.5 shrink-0 text-brand-600 lg:text-slate-500" />
-                <span className={`line-clamp-2 lg:line-clamp-none ${metaValue}`}>
-                  {event.organizer_name || "Event Organizer"}
-                </span>
-              </p>
-            </div>
-          </div>
+
+            {mobileFacts.length ? (
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-3 border-t border-slate-100 bg-slate-50/70 px-3.5 py-3 lg:grid-cols-4 lg:gap-x-4">
+                {mobileFacts.map(({ key, label, value, Icon }) => (
+                  <div key={key} className="min-w-0">
+                    <dt className={`flex items-center gap-1.5 ${MOBILE_INFO_LABEL}`}>
+                      <Icon size={12} className="shrink-0 text-slate-400" aria-hidden />
+                      {label}
+                    </dt>
+                    <dd className={`mt-0.5 break-words ${MOBILE_INFO_VALUE}`}>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
+          </section>
 
           <div id="event-panel-story" className={`mt-5 border-t border-slate-100 pt-5 lg:mt-5 ${phoneChapter("story")}`}>
             <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500 lg:text-base lg:font-semibold lg:normal-case lg:tracking-normal lg:text-slate-900">
@@ -613,38 +645,6 @@ function EventDetailsPage() {
               <RichTextContent html={aboutText} />
             </div>
           </div>
-
-          <div className={`mt-5 grid grid-cols-1 gap-2.5 rounded-2xl border border-slate-200/90 bg-slate-50 p-3 sm:grid-cols-2 sm:p-4 lg:gap-3 lg:p-4 ${phoneChapter("story")}`}>
-            <p className="inline-flex items-center gap-2 text-[13px] text-slate-600 lg:text-sm">
-              <Clock size={16} className="shrink-0 text-slate-500" />
-              <span>
-                <span className="font-bold text-slate-900">Duration · </span>
-                <span className="font-semibold text-slate-900">{durationText || "Not specified"}</span>
-              </span>
-            </p>
-            <p className="inline-flex items-center gap-2 text-[13px] text-slate-600 lg:text-sm">
-              <Users size={16} className="shrink-0 text-slate-500" />
-              <span>
-                <span className="font-bold text-slate-900">Age · </span>
-                <span className="font-semibold text-slate-900">{event.age_limit || "All Ages"}</span>
-              </span>
-            </p>
-            <p className="inline-flex items-center gap-2 text-[13px] text-slate-600 lg:text-sm">
-              <Globe size={16} className="shrink-0 text-slate-500" />
-              <span>
-                <span className="font-bold text-slate-900">Languages · </span>
-                <span className="font-semibold text-slate-900">{event.languages || "Not specified"}</span>
-              </span>
-            </p>
-            <p className="inline-flex items-center gap-2 text-[13px] text-slate-600 lg:text-sm">
-              <Mic size={16} className="shrink-0 text-slate-500" />
-              <span>
-                <span className="font-bold text-slate-900">Genres · </span>
-                <span className="font-semibold text-slate-900">{event.genres || "Not specified"}</span>
-              </span>
-            </p>
-          </div>
-
           {isYayDealEvent ? (
             <div className={`mt-5 rounded-2xl border border-amber-200/90 bg-gradient-to-br from-amber-50 to-amber-50/40 p-4 lg:rounded-2xl lg:p-4 ${phoneChapter("story")}`}>
               <p className="text-sm font-semibold text-slate-900">{EXCLUSIVE_DEAL_EVENT_LABEL} — discount code</p>
@@ -808,7 +808,7 @@ function EventDetailsPage() {
       {showMobileBookBar ? (
         <div
           className="fixed inset-x-0 z-[46] px-3 lg:hidden"
-          style={{ bottom: "calc(4.75rem + env(safe-area-inset-bottom))" }}
+          style={{ bottom: "calc(4rem + env(safe-area-inset-bottom))" }}
         >
           <div className="mx-auto flex w-full max-w-lg min-w-0 items-center gap-3 rounded-2xl border border-slate-200 bg-white/95 px-3 py-2 shadow-soft backdrop-blur">
             <div className="min-w-0 flex-1">
