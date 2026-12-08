@@ -570,7 +570,12 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
         event.platform_fee_enabled === 1 ||
         event.platform_fee_enabled === true ||
         String(event.platform_fee_enabled || "") === "1",
-      platform_fee_type: event.platform_fee_type === "fixed" ? "fixed" : "percent",
+      platform_fee_type:
+        event.platform_fee_type === "fixed"
+          ? "fixed"
+          : event.platform_fee_type === "fixed_per_seat"
+            ? "fixed_per_seat"
+            : "percent",
       platform_fee_value:
         event.platform_fee_value != null && event.platform_fee_value !== ""
           ? String(event.platform_fee_value)
@@ -1072,7 +1077,12 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
         service_fee_type: "percent",
         service_fee_value: 0,
         platform_fee_enabled: Boolean(form.platform_fee_enabled),
-        platform_fee_type: form.platform_fee_type === "fixed" ? "fixed" : "percent",
+        platform_fee_type:
+          form.platform_fee_type === "fixed"
+            ? "fixed"
+            : form.platform_fee_type === "fixed_per_seat"
+              ? "fixed_per_seat"
+              : "percent",
         platform_fee_value: form.platform_fee_enabled
           ? Number(form.platform_fee_value === "" ? 0 : form.platform_fee_value)
           : 0,
@@ -2432,14 +2442,21 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
                         {form.platform_fee_enabled ? (
                           <div className="mt-3 ml-7 grid gap-3 sm:grid-cols-2">
                             <select
-                              value={form.platform_fee_type === "fixed" ? "fixed" : "percent"}
+                              value={
+                                form.platform_fee_type === "fixed"
+                                  ? "fixed"
+                                  : form.platform_fee_type === "fixed_per_seat"
+                                    ? "fixed_per_seat"
+                                    : "percent"
+                              }
                               onChange={(e) =>
                                 setForm((prev) => ({ ...prev, platform_fee_type: e.target.value }))
                               }
                               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
                             >
                               <option value="percent">Percent</option>
-                              <option value="fixed">Fixed (USD)</option>
+                              <option value="fixed">Fixed per booking (USD)</option>
+                              <option value="fixed_per_seat">Fixed per seat (USD)</option>
                             </select>
                             <input
                               type="number"
@@ -2450,7 +2467,12 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
                                 setForm((prev) => ({ ...prev, platform_fee_value: e.target.value }))
                               }
                               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
-                              placeholder={form.platform_fee_type === "fixed" ? "e.g. 1.00" : "e.g. 3"}
+                              placeholder={
+                                form.platform_fee_type === "fixed" ||
+                                form.platform_fee_type === "fixed_per_seat"
+                                  ? "e.g. 1.00"
+                                  : "e.g. 3"
+                              }
                             />
                           </div>
                         ) : null}

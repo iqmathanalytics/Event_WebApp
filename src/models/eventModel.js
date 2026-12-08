@@ -198,6 +198,17 @@ function normalizeFeeType(raw) {
   return String(raw || "percent").toLowerCase() === "fixed" ? "fixed" : "percent";
 }
 
+function normalizePlatformFeeType(raw) {
+  const type = String(raw || "percent").toLowerCase();
+  if (type === "fixed") {
+    return "fixed";
+  }
+  if (type === "fixed_per_seat") {
+    return "fixed_per_seat";
+  }
+  return "percent";
+}
+
 function normalizeCheckoutConfigFromPayload(payload = {}) {
   const serviceEnabled = toBoolFlag(payload.service_fee_enabled, false);
   const platformEnabled = toBoolFlag(payload.platform_fee_enabled, false);
@@ -222,7 +233,7 @@ function normalizeCheckoutConfigFromPayload(payload = {}) {
     service_fee_type: normalizeFeeType(payload.service_fee_type),
     service_fee_value: Math.max(0, Number(payload.service_fee_value) || 0),
     platform_fee_enabled: platformEnabled ? 1 : 0,
-    platform_fee_type: normalizeFeeType(payload.platform_fee_type),
+    platform_fee_type: normalizePlatformFeeType(payload.platform_fee_type),
     platform_fee_value: Math.max(0, Number(payload.platform_fee_value) || 0),
     vendor_code_enabled: vendorEnabled ? 1 : 0,
     // Tracking-only: organizers no longer configure a code or discount.
@@ -279,7 +290,7 @@ function normalizeEventRow(row) {
     service_fee_type: normalizeFeeType(row.service_fee_type),
     service_fee_value: Number(row.service_fee_value) || 0,
     platform_fee_enabled: toBoolFlag(row.platform_fee_enabled, false),
-    platform_fee_type: normalizeFeeType(row.platform_fee_type),
+    platform_fee_type: normalizePlatformFeeType(row.platform_fee_type),
     platform_fee_value: Number(row.platform_fee_value) || 0,
     vendor_code_enabled: toBoolFlag(row.vendor_code_enabled, false),
     vendor_code: row.vendor_code ? String(row.vendor_code) : null,
@@ -858,8 +869,11 @@ async function updateEventByOrganizer({ eventId, organizerId, updates }) {
         }
         return [key, String(value).trim()];
       }
-      if (key === "service_fee_type" || key === "platform_fee_type") {
+      if (key === "service_fee_type") {
         return [key, normalizeFeeType(value)];
+      }
+      if (key === "platform_fee_type") {
+        return [key, normalizePlatformFeeType(value)];
       }
       if (key === "service_fee_value" || key === "platform_fee_value") {
         return [key, Math.max(0, Number(value) || 0)];

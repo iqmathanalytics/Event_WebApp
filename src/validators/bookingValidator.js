@@ -120,6 +120,17 @@ const organizerBookingsSchema = z.object({
   params: z.object({}).passthrough()
 });
 
+const updateOrganizerBookingEmailSchema = z.object({
+  body: z.object({
+    email: z.string().trim().email("A valid email is required").max(255),
+    resend: z.boolean().optional()
+  }),
+  query: z.object({}).passthrough(),
+  params: z.object({
+    bookingId: z.coerce.number().int().positive()
+  })
+});
+
 const guestCreateBookingSchema = z.object({
   body: z
     .object({
@@ -197,5 +208,6 @@ module.exports = {
   guestCreateBookingSchema,
   confirmPaymentSchema,
   guestConfirmPaymentSchema,
-  organizerBookingsSchema
+  organizerBookingsSchema,
+  updateOrganizerBookingEmailSchema
 };

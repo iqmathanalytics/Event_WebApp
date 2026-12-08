@@ -16,11 +16,57 @@ const {
   addInfluencerGalleryImages
 } = require("../models/influencerModel");
 const { getDateRange, getMonthRange } = require("../utils/dateRange");
-const SOCIAL_SCRAPER_UA = "Mozilla/5.0";
+const SOCIAL_SCRAPER_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
 
 function toNumber(value) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
+ * Keep an existing audience count only when the social URL did not change.
+ * Prevents a failed scrape from wiping a known good value on edit/resubmit.
+ */
+function pickSocialCountFallback(existingCount, previousUrl, nextUrl, normalizeFn) {
+  const next = normalizeFn ? String(normalizeFn(nextUrl) || "").trim() : String(nextUrl || "").trim();
+  if (!next) {
+    return 0;
+  }
+  const prev = normalizeFn ? String(normalizeFn(previousUrl) || "").trim() : String(previousUrl || "").trim();
+  if (prev && prev === next) {
+    return toNumber(existingCount);
+  }
+  return 0;
+}
+
+function extractOgDescription(html) {
+  const raw = String(html || "");
+  const match =
+    raw.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i) ||
+    raw.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:description["']/i) ||
+    raw.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i) ||
+    raw.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']description["']/i);
+  return decodeHtmlEntities(match?.[1] || "");
+}
+
+function parseAudienceCountToken(token) {
+  const raw = String(token || "").trim().toLowerCase().replace(/,/g, "").replace(/\s+/g, "");
+  if (!raw) {
+    return null;
+  }
+  const suffixMatch = raw.match(/^([\d.]+)\s*([kmb])?$/i);
+  if (suffixMatch) {
+    const base = Number(suffixMatch[1]);
+    if (!Number.isFinite(base)) {
+      return null;
+    }
+    const suffix = String(suffixMatch[2] || "").toLowerCase();
+    const mult = suffix === "k" ? 1_000 : suffix === "m" ? 1_000_000 : suffix === "b" ? 1_000_000_000 : 1;
+    return toNumber(Math.round(base * mult));
+  }
+  const digits = raw.replace(/[^\d]/g, "");
+  return digits ? toNumber(digits) : null;
 }
 
 function parseMaybeJson(value) {
@@ -61,7 +107,9 @@ function normalizeFacebookPageUrl(facebookUrl) {
   try {
     const u = new URL(asUrl);
     const host = u.hostname.toLowerCase().replace(/^www\./, "");
-    if (host !== "facebook.com" && host !== "m.facebook.com") return "";
+    if (host !== "facebook.com" && host !== "m.facebook.com" && host !== "fb.com" && host !== "m.fb.com") {
+      return "";
+    }
     const firstPath = u.pathname.replace(/^\/+/, "").split("/")[0];
     if (!firstPath) return "";
     if (firstPath.toLowerCase() === "profile.php") {
@@ -92,22 +140,35 @@ async function getFacebookFollowerCountFromUrl(facebookUrl) {
   try {
     const response = await fetch(normalized, {
       headers: {
-        accept: "text/html",
+        accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "accept-language": "en-US,en;q=0.9",
         "user-agent": SOCIAL_SCRAPER_UA
-      }
+      },
+      redirect: "follow"
     });
     if (!response.ok) {
       return null;
     }
     const html = await response.text();
-    const ogDescMatch = html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i);
-    const ogDesc = decodeHtmlEntities(ogDescMatch?.[1] || "");
+    const ogDesc = extractOgDescription(html);
     if (!ogDesc) return null;
-    const firstNumber = ogDesc.match(/([\d][\d,.\s]*)/)?.[1];
+
+    // Prefer explicit audience labels over the first arbitrary number in the blurb.
+    const labeled =
+      ogDesc.match(/([\d.,]+)\s*([kmb])?\s*(followers|likes)/i) ||
+      ogDesc.match(/([\d][\d,.\s]*)\s*(followers|likes)/i);
+    if (labeled?.[1]) {
+      const withSuffix = labeled[2] ? `${labeled[1]}${labeled[2]}` : labeled[1];
+      const parsedLabeled = parseAudienceCountToken(withSuffix);
+      if (parsedLabeled != null && parsedLabeled > 0) {
+        return parsedLabeled;
+      }
+    }
+
+    const firstNumber = ogDesc.match(/([\d][\d,.\s]*\d|\d)/)?.[1];
     if (!firstNumber) return null;
-    const normalizedDigits = firstNumber.replace(/[^\d]/g, "");
-    if (!normalizedDigits) return null;
-    return toNumber(normalizedDigits);
+    const parsed = parseAudienceCountToken(firstNumber);
+    return parsed != null && parsed > 0 ? parsed : null;
   } catch (_err) {
     return null;
   }
@@ -118,12 +179,29 @@ async function resolveInfluencerSocialMetrics(
   {
     fallbackInstagramFollowers = 0,
     fallbackFacebookFollowers = 0,
-    fallbackYoutubeSubscribers = 0
+    fallbackYoutubeSubscribers = 0,
+    previousSocial = null
   } = {}
 ) {
-  let instagramFollowers = toNumber(fallbackInstagramFollowers);
-  let facebookFollowers = toNumber(fallbackFacebookFollowers);
-  let youtubeSubscribers = toNumber(fallbackYoutubeSubscribers);
+  const previous = previousSocial && typeof previousSocial === "object" ? previousSocial : {};
+  let instagramFollowers = pickSocialCountFallback(
+    fallbackInstagramFollowers,
+    previous.instagram,
+    instagram,
+    extractInstagramHandle
+  );
+  let facebookFollowers = pickSocialCountFallback(
+    fallbackFacebookFollowers,
+    previous.facebook,
+    facebook,
+    normalizeFacebookPageUrl
+  );
+  let youtubeSubscribers = pickSocialCountFallback(
+    fallbackYoutubeSubscribers,
+    previous.youtube,
+    youtube,
+    (url) => String(url || "").trim().toLowerCase().replace(/\/+$/, "")
+  );
 
   try {
     const maybe = await getInstagramFollowerCountFromUrl(instagram);
@@ -532,9 +610,10 @@ async function editOwnInfluencerSubmission(id, payload, userId) {
       youtube: payload.youtube
     },
     {
-      fallbackInstagramFollowers: 0,
-      fallbackFacebookFollowers: 0,
-      fallbackYoutubeSubscribers: 0
+      fallbackInstagramFollowers: existing.followers_count,
+      fallbackFacebookFollowers: existing.facebook_followers_count,
+      fallbackYoutubeSubscribers: existing.youtube_subscribers_count,
+      previousSocial: existingSocial
     }
   );
 

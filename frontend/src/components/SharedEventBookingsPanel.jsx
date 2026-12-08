@@ -102,6 +102,15 @@ export default function SharedEventBookingsPanel({
     return () => document.removeEventListener("mousedown", onPointerDown);
   }, [datePanelOpen]);
 
+  const handleEmailUpdated = ({ bookingId, email }) => {
+    if (!bookingId || !email) {
+      return;
+    }
+    setRows((prev) =>
+      prev.map((row) => (Number(row.id) === Number(bookingId) ? { ...row, email } : row))
+    );
+  };
+
   const download = async (format) => {
     if (!eventId || exporting || !allowExport || fetchBookingsFn) {
       return;
@@ -211,6 +220,7 @@ export default function SharedEventBookingsPanel({
           allowResend={allowResend}
           compactEventColumn
           readable
+          onEmailUpdated={allowResend ? handleEmailUpdated : undefined}
         />
       </div>
     </section>

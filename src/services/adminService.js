@@ -660,8 +660,18 @@ async function editListing({ type, id, payload }) {
         }
         return [key, defaultOn ? 1 : 0];
       }
-      if (key === "service_fee_type" || key === "platform_fee_type") {
+      if (key === "service_fee_type") {
         return [key, String(value || "percent").toLowerCase() === "fixed" ? "fixed" : "percent"];
+      }
+      if (key === "platform_fee_type") {
+        const type = String(value || "percent").toLowerCase();
+        if (type === "fixed") {
+          return [key, "fixed"];
+        }
+        if (type === "fixed_per_seat") {
+          return [key, "fixed_per_seat"];
+        }
+        return [key, "percent"];
       }
       if (key === "service_fee_value" || key === "platform_fee_value") {
         return [key, Math.max(0, Number(value) || 0)];

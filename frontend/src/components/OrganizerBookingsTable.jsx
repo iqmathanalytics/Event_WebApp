@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { formatCurrency, formatDateTimeUS, formatDateUS } from "../utils/format";
 import { formatBookingSeatsLabel } from "../utils/bookingSeats";
 import BookingPaymentSummary from "./BookingPaymentSummary";
 import BookingPaymentBadge from "./BookingPaymentBadge";
 import { BookingAmountPaidCell } from "./BookingPaymentTableCells";
 import ScrollableTableFrame from "./ScrollableTableFrame";
-import { resendOrganizerBookingEmail } from "../services/bookingService";
+import {
+  resendOrganizerBookingEmail,
+  updateOrganizerBookingEmail
+} from "../services/bookingService";
 
 function isGuestBooking(item) {
   return (
@@ -107,6 +110,188 @@ function ResendTicketEmailButton({ bookingId, guestEmail, onDone }) {
   );
 }
 
+function isValidEmail(value) {
+  const email = String(value || "").trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function EditBookingEmailButton({ bookingId, currentEmail, onUpdated }) {
+  const titleId = useId();
+  const inputId = useId();
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState(String(currentEmail || ""));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState(null);
+
+  useEffect(() => {
+    if (!open) {
+      setEmail(String(currentEmail || ""));
+      setError("");
+    }
+  }, [currentEmail, open]);
+
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    const onKeyDown = (event) => {
+      if (event.key === "Escape" && !busy) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [busy, open]);
+
+  const close = () => {
+    if (busy) {
+      return;
+    }
+    setOpen(false);
+    setError("");
+  };
+
+  const save = async ({ resend }) => {
+    if (!bookingId || busy) {
+      return;
+    }
+    const nextEmail = String(email || "").trim().toLowerCase();
+    if (!isValidEmail(nextEmail)) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setStatus(null);
+    try {
+      const response = await updateOrganizerBookingEmail(bookingId, {
+        email: nextEmail,
+        resend: Boolean(resend)
+      });
+      const savedEmail = response?.data?.email || nextEmail;
+      onUpdated?.({ bookingId, email: savedEmail, resent: Boolean(response?.data?.resent) });
+      setOpen(false);
+      setStatus({
+        ok: true,
+        message: response?.data?.resent
+          ? `Updated & sent to ${savedEmail}`
+          : `Updated to ${savedEmail}`
+      });
+      window.setTimeout(() => setStatus(null), 4000);
+    } catch (err) {
+      setError(err?.response?.data?.message || "Could not update booking email.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="min-w-[7.5rem]">
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        disabled={busy}
+        className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
+        title="Edit booking email address"
+      >
+        Edit email
+      </button>
+      {status ? (
+        <p className={`mt-1 text-[10px] font-medium leading-snug ${status.ok ? "text-emerald-700" : "text-rose-600"}`}>
+          {status.message}
+        </p>
+      ) : null}
+      {open ? (
+        <div
+          className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-900/40 p-3 sm:items-center"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              close();
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 shadow-xl sm:p-5"
+          >
+            <h3 id={titleId} className="text-base font-semibold text-slate-900">
+              Edit booking email
+            </h3>
+            <p className="mt-1 text-sm text-slate-600">
+              Fixes the ticket contact email for this booking. Does not change the buyer account email.
+            </p>
+            <label htmlFor={inputId} className="mt-4 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Email
+            </label>
+            <input
+              id={inputId}
+              type="email"
+              autoComplete="email"
+              autoFocus
+              value={email}
+              disabled={busy}
+              onChange={(event) => setEmail(event.target.value)}
+              className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none ring-slate-400 focus:ring-2 disabled:opacity-60"
+              placeholder="attendee@email.com"
+            />
+            {error ? (
+              <p className="mt-2 text-sm font-medium text-rose-600">{error}</p>
+            ) : null}
+            <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={close}
+                disabled={busy}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void save({ resend: false })}
+                disabled={busy}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
+              >
+                {busy ? "Saving…" : "Save"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void save({ resend: true })}
+                disabled={busy}
+                className="rounded-xl bg-slate-900 px-3 py-2 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60"
+              >
+                {busy ? "Saving…" : "Save & resend"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function BookingEmailActions({ bookingId, guestEmail, onEmailUpdated }) {
+  return (
+    <div className="flex flex-col gap-2 sm:min-w-[8.5rem]">
+      <EditBookingEmailButton
+        bookingId={bookingId}
+        currentEmail={guestEmail}
+        onUpdated={onEmailUpdated}
+      />
+      <ResendTicketEmailButton bookingId={bookingId} guestEmail={guestEmail} />
+    </div>
+  );
+}
+
 function CellText({ children, title, className = "" }) {
   return (
     <span className={`block break-words whitespace-normal leading-snug ${className}`} title={title || undefined}>
@@ -123,7 +308,8 @@ export function OrganizerBookingsMobileCards({
   loading,
   rowKeyPrefix = "book-card",
   allowResend = false,
-  hideEventColumn = false
+  hideEventColumn = false,
+  onEmailUpdated
 }) {
   if (loading) {
     return (
@@ -208,7 +394,11 @@ export function OrganizerBookingsMobileCards({
               </div>
               {allowResend ? (
                 <div className="col-span-2 mt-2 border-t border-slate-100 pt-2">
-                  <ResendTicketEmailButton bookingId={item.id} guestEmail={item.email} />
+                  <BookingEmailActions
+                    bookingId={item.id}
+                    guestEmail={item.email}
+                    onEmailUpdated={onEmailUpdated}
+                  />
                 </div>
               ) : null}
             </div>
@@ -228,7 +418,8 @@ export function OrganizerBookingsDesktopTable({
   rowKeyPrefix = "book-row",
   allowResend = false,
   compactEventColumn = false,
-  readable = false
+  readable = false,
+  onEmailUpdated
 }) {
   const hideEventColumn = Boolean(compactEventColumn);
   const baseCols = hideEventColumn ? 14 : 15;
@@ -239,7 +430,7 @@ export function OrganizerBookingsDesktopTable({
     <ScrollableTableFrame
       minWidthClass={
         allowResend
-          ? "min-w-[1480px]"
+          ? "min-w-[1580px]"
           : hideEventColumn
             ? "min-w-[1240px]"
             : "min-w-[1360px]"
@@ -368,7 +559,11 @@ export function OrganizerBookingsDesktopTable({
                     </td>
                     {allowResend ? (
                       <td className={tdClass}>
-                        <ResendTicketEmailButton bookingId={item.id} guestEmail={item.email} />
+                        <BookingEmailActions
+                          bookingId={item.id}
+                          guestEmail={item.email}
+                          onEmailUpdated={onEmailUpdated}
+                        />
                       </td>
                     ) : null}
                   </tr>
@@ -388,7 +583,8 @@ export default function OrganizerBookingsTable({
   rowKeyPrefix = "book",
   allowResend = false,
   compactEventColumn = false,
-  readable = false
+  readable = false,
+  onEmailUpdated
 }) {
   return (
     <>
@@ -399,6 +595,7 @@ export default function OrganizerBookingsTable({
           rowKeyPrefix={`${rowKeyPrefix}-card`}
           allowResend={allowResend}
           hideEventColumn={compactEventColumn}
+          onEmailUpdated={onEmailUpdated}
         />
       </div>
       <div className="hidden min-w-0 md:block">
@@ -409,6 +606,7 @@ export default function OrganizerBookingsTable({
           allowResend={allowResend}
           compactEventColumn={compactEventColumn}
           readable={readable || compactEventColumn}
+          onEmailUpdated={onEmailUpdated}
         />
       </div>
     </>

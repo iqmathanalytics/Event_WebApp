@@ -889,6 +889,7 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
     : computeCartSubtotal(ticketLevels, checkoutCart, totalDays);
   const discountAmount =
     reservedSponsorCheckout || sponsorTicketCount > 0 ? 0 : couponHold ? Number(couponHold.discount || 0) : 0;
+  const sponsorOnlyCheckout = reservedSponsorCheckout || sponsorTicketCount > 0;
   const {
     serviceFeeAmount,
     platformFeeAmount,
@@ -896,7 +897,10 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
   } = applyCheckoutFees({
     subtotalAmount,
     discountAmount,
-    event
+    event,
+    ticketCount: attendeeCount,
+    // Complimentary sponsor comps are free — never add service/platform fees.
+    waiveFees: sponsorOnlyCheckout
   });
   // Strictly respect the event's coupon toggle — do not show the box just because
   // the organizer has active coupons that apply to other/all events.

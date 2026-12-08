@@ -220,6 +220,16 @@ const updateMyProfile = asyncHandler(async (req, res) => {
         ? String(influencerProfile.profile_image_url).trim()
         : null
     };
+    const existingSocialLinks = (() => {
+      const raw = existingInfluencerDetails?.social_links;
+      if (!raw) return {};
+      if (typeof raw === "object") return raw;
+      try {
+        return JSON.parse(raw) || {};
+      } catch (_err) {
+        return {};
+      }
+    })();
     const socialMetrics = await resolveInfluencerSocialMetrics(
       {
         instagram: payload.social_links.instagram,
@@ -227,9 +237,10 @@ const updateMyProfile = asyncHandler(async (req, res) => {
         youtube: payload.social_links.youtube
       },
       {
-        fallbackInstagramFollowers: 0,
-        fallbackFacebookFollowers: 0,
-        fallbackYoutubeSubscribers: 0
+        fallbackInstagramFollowers: existingInfluencerDetails?.followers_count || 0,
+        fallbackFacebookFollowers: existingInfluencerDetails?.facebook_followers_count || 0,
+        fallbackYoutubeSubscribers: existingInfluencerDetails?.youtube_subscribers_count || 0,
+        previousSocial: existingSocialLinks
       }
     );
     payload.followers_count = socialMetrics.followers_count;

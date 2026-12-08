@@ -104,7 +104,7 @@ CREATE TABLE IF NOT EXISTS events (
   service_fee_type ENUM('percent','fixed') NOT NULL DEFAULT 'percent',
   service_fee_value DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   platform_fee_enabled TINYINT(1) NOT NULL DEFAULT 0,
-  platform_fee_type ENUM('percent','fixed') NOT NULL DEFAULT 'percent',
+  platform_fee_type ENUM('percent','fixed','fixed_per_seat') NOT NULL DEFAULT 'percent',
   platform_fee_value DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   vendor_code_enabled TINYINT(1) NOT NULL DEFAULT 0,
   vendor_code VARCHAR(40) NULL,

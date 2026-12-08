@@ -15,7 +15,8 @@ const {
   listBookingsByUser,
   countReservedSeatsForEvent,
   markBookingEmailStatus,
-  findBookingByPaymentIntentId
+  findBookingByPaymentIntentId,
+  updateBookingEmailById
 } = require("../models/bookingModel");
 const { assertSeatsAvailableForBooking } = require("../utils/eventSeats");
 const { attachTicketLevelAvailability } = require("../utils/eventTicketLevelAvailability");
@@ -445,7 +446,10 @@ async function resolveEventBookingPricingCore({ event, payload, userId, user, is
   const feeBreakdown = applyCheckoutFees({
     subtotalAmount,
     discountAmount,
-    event: eventWithLevels
+    event: eventWithLevels,
+    ticketCount: guests,
+    // Complimentary sponsor comps are free — never add service/platform fees.
+    waiveFees: cartIsSponsorOnly(cart)
   });
   subtotalAmount = feeBreakdown.subtotalAmount;
   discountAmount = feeBreakdown.discountAmount;
@@ -1065,6 +1069,50 @@ async function resendUserBookingConfirmationEmail({ userId, userEmail, bookingId
 }
 
 /**
+ * Organizer correction: update booking contact email only, optionally resend tickets.
+ * Does not change users.email, payment, seats, or ownership (user_id).
+ */
+async function updateOrganizerBookingEmail({ organizerId, bookingId, email, resend = false }) {
+  const row = await findBookingById(bookingId);
+  if (!row) {
+    throw new ApiError(404, "Booking not found");
+  }
+  if (Number(row.organizer_id) !== Number(organizerId)) {
+    throw new ApiError(403, "This booking does not belong to your organizer account.");
+  }
+
+  const nextEmail = String(email || "")
+    .trim()
+    .toLowerCase();
+  if (!nextEmail) {
+    throw new ApiError(400, "A valid email is required");
+  }
+
+  const previousEmail = String(row.email || "")
+    .trim()
+    .toLowerCase();
+  let emailChanged = previousEmail !== nextEmail;
+
+  if (emailChanged) {
+    await updateBookingEmailById(bookingId, nextEmail);
+  }
+
+  let resent = false;
+  if (resend) {
+    await resendOrganizerBookingEmails({ organizerId, bookingId });
+    resent = true;
+  }
+
+  return {
+    bookingId: Number(bookingId),
+    email: nextEmail,
+    previousEmail: previousEmail || null,
+    emailChanged,
+    resent
+  };
+}
+
+/**
  * Resend guest confirmation + organizer notification for a booking owned by this organizer.
  */
 async function resendOrganizerBookingEmails({ organizerId, bookingId }) {
@@ -1149,5 +1197,6 @@ module.exports = {
   getAdminBookingsExport,
   resendUserBookingConfirmationEmail,
   resendOrganizerBookingEmails,
+  updateOrganizerBookingEmail,
   retryUnsentBookingEmailsForPaymentIntent
 };

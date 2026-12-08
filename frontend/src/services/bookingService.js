@@ -81,6 +81,14 @@ export async function resendOrganizerBookingEmail(bookingId) {
   return response.data;
 }
 
+export async function updateOrganizerBookingEmail(bookingId, { email, resend = false } = {}) {
+  const response = await api.patch(`/bookings/organizer/${bookingId}/email`, {
+    email,
+    resend: Boolean(resend)
+  });
+  return response.data;
+}
+
 export async function fetchAdminBookings(params = {}) {
   const response = await api.get("/admin/bookings", { params });
   return response.data;

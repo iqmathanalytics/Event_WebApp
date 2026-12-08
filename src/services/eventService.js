@@ -748,7 +748,8 @@ async function deleteOwnEvent(eventId, organizerId) {
 
 async function fetchFeaturedEvents({ city, limit }, viewerUser) {
   const cityId = city ? Number(city) : null;
-  const feedLimit = Number(limit) || 6;
+  // Cap protects the public feed; home asks for enough rows to list every available event.
+  const feedLimit = Math.min(Math.max(Number(limit) || 6, 1), 200);
   const [spotlightRows, feedRows] = await Promise.all([
     listSpotlightEvents({ limit: 24 }),
     listFeaturedEvents({ cityId, limit: feedLimit })

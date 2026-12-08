@@ -74,13 +74,15 @@ function HomePage() {
     async function loadTrendingEvents() {
       try {
         setLoadingEvents(true);
+        // Request a high ceiling so the home grid can show every available upcoming event.
+        const homeEventsLimit = 200;
         let response = await fetchFeaturedEvents({
           city: selectedCity || undefined,
-          limit: 24
+          limit: homeEventsLimit
         });
         const initialRows = response?.data || [];
         if (selectedCity && initialRows.length === 0) {
-          response = await fetchFeaturedEvents({ limit: 24 });
+          response = await fetchFeaturedEvents({ limit: homeEventsLimit });
           if (active) {
             setSelectedCity("");
           }
@@ -96,8 +98,9 @@ function HomePage() {
             )
           );
 
+          // Hero slideshow stays a short curated set; the Trending grid shows all available.
           setTrendingEvents(pickSpotlightThenFill(enriched, 6));
-          setLandingEvents(pickSpotlightThenFill(enriched, 6));
+          setLandingEvents(enriched);
         }
       } catch (_err) {
         if (active) {

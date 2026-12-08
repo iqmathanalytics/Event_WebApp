@@ -517,6 +517,36 @@ async function findLatestBookingContactByEmail(email) {
   return rows[0] || null;
 }
 
+/**
+ * Update only the booking contact email (organizer correction).
+ * Does not touch payment, seats, user_id, or users.email.
+ */
+async function updateBookingEmailById(bookingId, email, conn) {
+  const runner = conn || pool;
+  const normalized = String(email || "")
+    .trim()
+    .toLowerCase();
+  if (!normalized) {
+    throw new Error("Email is required");
+  }
+  try {
+    await runner.query(
+      `UPDATE event_bookings
+       SET email = ?,
+           booking_email_last_error = NULL
+       WHERE id = ?`,
+      [normalized, bookingId]
+    );
+  } catch (err) {
+    if (err?.code === "ER_BAD_FIELD_ERROR") {
+      await runner.query(`UPDATE event_bookings SET email = ? WHERE id = ?`, [normalized, bookingId]);
+      return normalized;
+    }
+    throw err;
+  }
+  return normalized;
+}
+
 module.exports = {
   createBooking,
   findBookingById,
@@ -524,6 +554,7 @@ module.exports = {
   markBookingCheckedIn,
   findBookingByPaymentIntentId,
   markBookingEmailStatus,
+  updateBookingEmailById,
   listBookingsByOrganizer,
   listBookingsForAdmin,
   listBookingsByUser,

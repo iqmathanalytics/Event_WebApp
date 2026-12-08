@@ -64,9 +64,33 @@ const resendOrganizerBookingEmail = asyncHandler(async (req, res) => {
   });
 });
 
+const updateOrganizerBookingEmail = asyncHandler(async (req, res) => {
+  const bookingId = Number(req.validated.params.bookingId);
+  const { email, resend } = req.validated.body;
+  const data = await bookingService.updateOrganizerBookingEmail({
+    organizerId: req.user.id,
+    bookingId,
+    email,
+    resend: Boolean(resend)
+  });
+  const message = data.resent
+    ? data.emailChanged
+      ? "Booking email updated and ticket confirmation resent"
+      : "Ticket confirmation resent"
+    : data.emailChanged
+      ? "Booking email updated"
+      : "Booking email unchanged";
+  res.status(200).json({
+    success: true,
+    message,
+    data
+  });
+});
+
 module.exports = {
   createBooking,
   listOrganizerBookings,
   exportOrganizerBookings,
-  resendOrganizerBookingEmail
+  resendOrganizerBookingEmail,
+  updateOrganizerBookingEmail
 };

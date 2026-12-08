@@ -10,7 +10,8 @@ const {
   guestCreateBookingSchema,
   confirmPaymentSchema,
   guestConfirmPaymentSchema,
-  organizerBookingsSchema
+  organizerBookingsSchema,
+  updateOrganizerBookingEmailSchema
 } = require("../validators/bookingValidator");
 const {
   applyCouponSchema,
@@ -173,6 +174,13 @@ router.post(
   authMiddleware,
   organizerAccessMiddleware,
   bookingController.resendOrganizerBookingEmail
+);
+router.patch(
+  "/organizer/:bookingId/email",
+  authMiddleware,
+  organizerAccessMiddleware,
+  validateRequest(updateOrganizerBookingEmailSchema),
+  bookingController.updateOrganizerBookingEmail
 );
 
 module.exports = router;

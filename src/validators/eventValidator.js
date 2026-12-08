@@ -53,13 +53,14 @@ const boolish = z.preprocess((v) => {
 }, z.boolean().optional());
 
 const feeTypeEnum = z.enum(["percent", "fixed"]);
+const platformFeeTypeEnum = z.enum(["percent", "fixed", "fixed_per_seat"]);
 
 const checkoutConfigFields = {
   service_fee_enabled: boolish,
   service_fee_type: feeTypeEnum.optional(),
   service_fee_value: z.coerce.number().min(0).max(100000).optional(),
   platform_fee_enabled: boolish,
-  platform_fee_type: feeTypeEnum.optional(),
+  platform_fee_type: platformFeeTypeEnum.optional(),
   platform_fee_value: z.coerce.number().min(0).max(100000).optional(),
   vendor_code_enabled: boolish,
   vendor_code: z.string().max(40).optional(),

@@ -81,7 +81,8 @@ const FILES = [
   "event_page_presence.sql",
   "event_accept_bookings.sql",
   "event_check_in_links.sql",
-  "event_check_in_links_deleted_at.sql"
+  "event_check_in_links_deleted_at.sql",
+  "event_platform_fee_fixed_per_seat.sql"
 ];
 
 function buildSsl() {
