@@ -88,6 +88,9 @@ async function listSharesForEvent(eventId, ownerUserId, { includeRevoked = true 
        s.accepted_at,
        s.created_at,
        s.revoked_at,
+       s.link_waive_fees,
+       s.link_discount_value,
+       s.link_discount_type,
        u.name AS shared_with_name,
        u.email AS shared_with_user_email
      FROM event_vendor_shares s
@@ -360,6 +363,47 @@ async function revokeShare(shareId, ownerUserId, conn) {
     [shareId, ownerUserId]
   );
   return result.affectedRows > 0;
+}
+
+function normalizeLinkDiscountType(raw) {
+  const type = String(raw || "flat_per_booking").toLowerCase();
+  if (type === "flat_per_seat" || type === "per_seat") {
+    return "flat_per_seat";
+  }
+  // Single percent option; legacy percent_per_seat maps here.
+  if (
+    type === "percent_per_booking" ||
+    type === "percent_per_seat" ||
+    type === "percent"
+  ) {
+    return "percent_per_booking";
+  }
+  return "flat_per_booking";
+}
+
+async function updateShareLinkPerks(
+  { shareId, ownerUserId, linkDiscountValue, linkDiscountType },
+  conn
+) {
+  const runner = conn || pool;
+  const type = normalizeLinkDiscountType(linkDiscountType);
+  let value = Math.max(0, Number(linkDiscountValue) || 0);
+  if (type.startsWith("percent") && value > 100) {
+    value = 100;
+  }
+  const [result] = await runner.query(
+    `UPDATE event_vendor_shares
+     SET link_discount_value = ?,
+         link_discount_type = ?
+     WHERE id = ?
+       AND owner_user_id = ?
+       AND revoked_at IS NULL`,
+    [value, type, shareId, ownerUserId]
+  );
+  if (!result.affectedRows) {
+    return null;
+  }
+  return findShareByIdForOwner(shareId, ownerUserId, runner);
 }
 
 /**
@@ -742,6 +786,8 @@ module.exports = {
   findShareByInviteToken,
   acceptShareByToken,
   revokeShare,
+  normalizeLinkDiscountType,
+  updateShareLinkPerks,
   recordLinkHit,
   touchLinkPresence,
   getLivePresenceCounts,

@@ -5,9 +5,11 @@ import { fetchMyEvents, updateEvent } from "../services/eventService";
 import {
   createEventVendorShare,
   fetchEventVendorShares,
-  revokeEventVendorShare
+  revokeEventVendorShare,
+  updateEventVendorSharePerks
 } from "../services/vendorShareService";
 import { normalizeEventTicketSalesMode } from "../utils/eventTicketSalesMode";
+import { normalizeVendorLinkFlatDiscountType } from "../utils/transactionFee";
 import { formatCurrency } from "../utils/format";
 import WorkspaceTabSwitchLoader from "./WorkspaceTabSwitchLoader";
 import VendorSharedList from "./VendorSharedList";
@@ -20,11 +22,197 @@ const SUB_TABS = [
 
 const PANEL_EASE = [0.22, 1, 0.36, 1];
 
+const DISCOUNT_TYPE_OPTIONS = [
+  { key: "percent_per_booking", label: "Percent" },
+  { key: "flat_per_booking", label: "Flat / booking" },
+  { key: "flat_per_seat", label: "Flat / seat" }
+];
+
 function isVendorTrackingEnabled(event) {
   return (
     event?.vendor_code_enabled === 1 ||
     event?.vendor_code_enabled === true ||
     String(event?.vendor_code_enabled || "") === "1"
+  );
+}
+
+function isEventWaiveFeesEnabled(event) {
+  return (
+    event?.vendor_link_waive_fees === 1 ||
+    event?.vendor_link_waive_fees === true ||
+    String(event?.vendor_link_waive_fees || "") === "1"
+  );
+}
+
+function perksFromShare(share) {
+  return {
+    discountValue:
+      share?.link_discount_value != null && share?.link_discount_value !== ""
+        ? String(share.link_discount_value)
+        : "",
+    discountType: normalizeVendorLinkFlatDiscountType(share?.link_discount_type)
+  };
+}
+
+function EventWaiveFeesToggle({ event, disabled, onSaved }) {
+  const [waiveFees, setWaiveFees] = useState(isEventWaiveFeesEnabled(event));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setWaiveFees(isEventWaiveFeesEnabled(event));
+    setError("");
+  }, [event?.id, event?.vendor_link_waive_fees]);
+
+  const onToggle = async (checked) => {
+    setError("");
+    setWaiveFees(checked);
+    try {
+      setSaving(true);
+      await updateEvent(event.id, {
+        vendor_code_enabled: true,
+        vendor_link_waive_fees: Boolean(checked)
+      });
+      onSaved?.({
+        ...event,
+        vendor_link_waive_fees: checked ? 1 : 0
+      });
+    } catch (err) {
+      setWaiveFees(!checked);
+      setError(err?.response?.data?.message || "Could not update fee waiver.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div>
+      <label className="flex cursor-pointer items-start gap-3">
+        <input
+          type="checkbox"
+          checked={waiveFees}
+          disabled={disabled || saving}
+          onChange={(e) => void onToggle(e.target.checked)}
+          className="mt-1 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-500"
+        />
+        <span>
+          <span className="block text-sm font-medium text-slate-900">
+            Exclude service &amp; platform fees
+          </span>
+          <span className="block text-xs text-slate-500">
+            Applies to all partner-link bookings for this event.
+            {saving ? " Saving…" : ""}
+          </span>
+        </span>
+      </label>
+      {error ? <p className="mt-2 text-xs font-medium text-rose-700">{error}</p> : null}
+    </div>
+  );
+}
+
+function SharePerksEditor({ eventId, share, disabled, onSaved }) {
+  const initial = perksFromShare(share);
+  const [open, setOpen] = useState(false);
+  const [discountType, setDiscountType] = useState(initial.discountType);
+  const [discountValue, setDiscountValue] = useState(initial.discountValue);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const isPercent = String(discountType).startsWith("percent");
+
+  useEffect(() => {
+    const next = perksFromShare(share);
+    setDiscountType(next.discountType);
+    setDiscountValue(next.discountValue);
+    setError("");
+    setMessage("");
+  }, [share?.id, share?.link_discount_value, share?.link_discount_type]);
+
+  const onSave = async (e) => {
+    e.preventDefault();
+    setError("");
+    setMessage("");
+    const raw = discountValue === "" ? 0 : Number(discountValue);
+    if (!Number.isFinite(raw) || raw < 0) {
+      setError("Enter a valid non-negative discount.");
+      return;
+    }
+    if (isPercent && raw > 100) {
+      setError("Percent discount cannot exceed 100.");
+      return;
+    }
+    try {
+      setSaving(true);
+      const res = await updateEventVendorSharePerks(eventId, share.id, {
+        link_discount_value: raw,
+        link_discount_type: discountType
+      });
+      onSaved?.(res?.data || null);
+      setMessage("Saved for this partner.");
+    } catch (err) {
+      setError(err?.response?.data?.message || "Could not save partner discount.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mt-2">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="text-xs font-semibold text-slate-700 underline-offset-2 hover:underline"
+      >
+        {open ? "Hide discount settings" : "Discount settings"}
+      </button>
+      {open ? (
+        <form onSubmit={onSave} className="mt-2 space-y-2 pt-1">
+          <div className="flex flex-wrap gap-2">
+            {DISCOUNT_TYPE_OPTIONS.map((opt) => (
+              <label
+                key={opt.key}
+                className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-800"
+              >
+                <input
+                  type="radio"
+                  name={`share-perk-${share.id}`}
+                  checked={discountType === opt.key}
+                  disabled={disabled || saving}
+                  onChange={() => setDiscountType(opt.key)}
+                  className="h-3.5 w-3.5 border-slate-300 text-slate-900 focus:ring-slate-500"
+                />
+                {opt.label}
+              </label>
+            ))}
+          </div>
+          <input
+            type="number"
+            min="0"
+            max={isPercent ? 100 : undefined}
+            step={isPercent ? "0.1" : "0.01"}
+            value={discountValue}
+            disabled={disabled || saving}
+            onChange={(e) => setDiscountValue(e.target.value)}
+            className="w-full max-w-xs rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm disabled:opacity-60"
+            placeholder={isPercent ? "e.g. 10" : "e.g. 5.00"}
+          />
+          <p className="text-[11px] text-slate-500">
+            {isPercent
+              ? "Percent off the ticket total after any coupon."
+              : "USD amount after any coupon."}
+          </p>
+          {error ? <p className="text-xs font-medium text-rose-700">{error}</p> : null}
+          {message ? <p className="text-xs font-medium text-emerald-700">{message}</p> : null}
+          <button
+            type="submit"
+            disabled={disabled || saving}
+            className="inline-flex items-center rounded-full bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
+        </form>
+      ) : null}
+    </div>
   );
 }
 
@@ -42,7 +230,7 @@ function SoftSkeleton({ rows = 3 }) {
   );
 }
 
-function PartnerShareBlock({ event, onViewPartner }) {
+function PartnerShareBlock({ event, onViewPartner, onEventUpdated }) {
   const [inviteMode, setInviteMode] = useState("email");
   const [email, setEmail] = useState("");
   const [partnerName, setPartnerName] = useState("");
@@ -170,12 +358,18 @@ function PartnerShareBlock({ event, onViewPartner }) {
       transition={{ duration: 0.28, ease: PANEL_EASE }}
       className="overflow-hidden"
     >
-      <div className="mt-3 space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-3">
+      <div className="mt-3 space-y-3 border-t border-slate-100 pt-3">
+        <EventWaiveFeesToggle
+          event={event}
+          disabled={saving}
+          onSaved={(updated) => onEventUpdated?.(updated)}
+        />
+
         <div>
           <p className="text-xs font-semibold text-slate-900">Invite a partner</p>
           <p className="mt-0.5 text-xs text-slate-600">
             Each partner gets a unique event link. Visits and bookings from that link show in your tracking —
-            email invites also unlock their partner dashboard after they accept.
+            email invites also unlock their partner dashboard after they accept. Set each partner’s discount below.
           </p>
         </div>
 
@@ -260,7 +454,7 @@ function PartnerShareBlock({ event, onViewPartner }) {
         ) : null}
 
         {!loading && shares.length > 0 ? (
-          <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <ul className="divide-y divide-slate-100">
             {shares.map((share) => {
               const revoked = Boolean(share.is_revoked || share.revoked_at);
               const isLinkOnly = share.invite_kind === "link_only";
@@ -270,49 +464,63 @@ function PartnerShareBlock({ event, onViewPartner }) {
                   ? "Link only"
                   : share.status;
               return (
-                <li
-                  key={share.id}
-                  className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-slate-900">
-                      {share.name || share.email || "Partner"}
-                      <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                        {statusLabel}
-                      </span>
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      {share.visits || 0} visits · {share.bookings || 0} bookings ·{" "}
-                      {formatCurrency(share.revenue || 0)}
-                      {share.email && !isLinkOnly ? ` · ${share.email}` : ""}
-                    </p>
-                  </div>
-                  <div className="hide-scrollbar flex w-full min-w-0 flex-nowrap gap-2 overflow-x-auto lg:w-auto lg:flex-wrap lg:overflow-visible">
-                    <button
-                      type="button"
-                      onClick={() => void copyLink(share)}
-                      className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-slate-300 px-3 text-sm font-semibold text-slate-800 lg:min-h-0 lg:py-1 lg:text-xs"
-                    >
-                      {copiedId === share.id ? "Copied" : "Copy link"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onViewPartner?.(event, share)}
-                      className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-slate-300 px-3 text-sm font-semibold text-slate-800 lg:min-h-0 lg:py-1 lg:text-xs"
-                    >
-                      View
-                    </button>
-                    {!revoked ? (
+                <li key={share.id} className="py-3 first:pt-0">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-slate-900">
+                        {share.name || share.email || "Partner"}
+                        <span className="ml-2 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                          {statusLabel}
+                        </span>
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {share.visits || 0} visits · {share.bookings || 0} bookings ·{" "}
+                        {formatCurrency(share.revenue || 0)}
+                        {share.email && !isLinkOnly ? ` · ${share.email}` : ""}
+                      </p>
+                    </div>
+                    <div className="hide-scrollbar flex w-full min-w-0 flex-nowrap gap-2 overflow-x-auto lg:w-auto lg:flex-wrap lg:overflow-visible">
                       <button
                         type="button"
-                        disabled={saving}
-                        onClick={() => void onRevoke(share.id)}
-                        className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-rose-200 px-3 text-sm font-semibold text-rose-700 lg:min-h-0 lg:py-1 lg:text-xs"
+                        onClick={() => void copyLink(share)}
+                        className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-slate-300 px-3 text-sm font-semibold text-slate-800 lg:min-h-0 lg:py-1 lg:text-xs"
                       >
-                        {share.status === "pending" ? "Cancel" : "Revoke"}
+                        {copiedId === share.id ? "Copied" : "Copy link"}
                       </button>
-                    ) : null}
+                      <button
+                        type="button"
+                        onClick={() => onViewPartner?.(event, share)}
+                        className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-slate-300 px-3 text-sm font-semibold text-slate-800 lg:min-h-0 lg:py-1 lg:text-xs"
+                      >
+                        View
+                      </button>
+                      {!revoked ? (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void onRevoke(share.id)}
+                          className="inline-flex min-h-11 shrink-0 items-center rounded-full border border-rose-200 px-3 text-sm font-semibold text-rose-700 lg:min-h-0 lg:py-1 lg:text-xs"
+                        >
+                          {share.status === "pending" ? "Cancel" : "Revoke"}
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
+                  {!revoked ? (
+                    <SharePerksEditor
+                      eventId={event.id}
+                      share={share}
+                      disabled={saving}
+                      onSaved={(updated) => {
+                        if (!updated) {
+                          return;
+                        }
+                        setShares((prev) =>
+                          prev.map((row) => (row.id === updated.id ? { ...row, ...updated } : row))
+                        );
+                      }}
+                    />
+                  ) : null}
                 </li>
               );
             })}
@@ -363,6 +571,9 @@ function TrackingPanel({ onViewPartner }) {
           row.id === event.id ? { ...row, vendor_code_enabled: enabled ? 1 : 0 } : row
         )
       );
+      if (enabled) {
+        setExpandedId(event.id);
+      }
       setSuccess(
         enabled ? "Partner link tracking is on for this event." : "Partner link tracking is off."
       );
@@ -417,59 +628,59 @@ function TrackingPanel({ onViewPartner }) {
       ) : null}
 
       {!loading && events.length > 0 ? (
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-soft">
-          <ul className="divide-y divide-slate-100">
-            {events.map((event) => {
-              const enabled = isVendorTrackingEnabled(event);
-              const busy = savingId === event.id;
-              const open = expandedId === event.id;
-              return (
-                <li key={event.id} className="px-4 py-3">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-slate-900">
-                        {event.title || `Event #${event.id}`}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        {enabled
-                          ? "Partner links are active for this event."
-                          : "Turn on tracking to invite partners and share links."}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-3">
-                      <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700">
-                        <input
-                          type="checkbox"
-                          checked={enabled}
-                          disabled={busy}
-                          onChange={(e) => void onToggle(event, e.target.checked)}
-                          className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 disabled:opacity-50"
-                        />
-                        {busy ? "Saving…" : "Enable"}
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setExpandedId(open ? null : event.id)}
-                        className="inline-flex min-h-11 items-center rounded-full border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-800 transition hover:border-slate-400 lg:min-h-0 lg:text-xs"
-                      >
-                        {open ? "Hide partners" : "Manage partners"}
-                      </button>
-                    </div>
+        <ul className="divide-y divide-slate-100">
+          {events.map((event) => {
+            const enabled = isVendorTrackingEnabled(event);
+            const busy = savingId === event.id;
+            const open = expandedId === event.id;
+            return (
+              <li key={event.id} className="py-3 first:pt-0">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-slate-900">
+                      {event.title || `Event #${event.id}`}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {enabled
+                        ? "Partner links are active for this event."
+                        : "Turn on tracking to invite partners and share links."}
+                    </p>
                   </div>
-                  <AnimatePresence initial={false}>
-                    {open ? (
-                      <PartnerShareBlock
-                        key={`partners-${event.id}`}
-                        event={event}
-                        onViewPartner={onViewPartner}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={enabled}
+                        disabled={busy}
+                        onChange={(e) => void onToggle(event, e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 disabled:opacity-50"
                       />
-                    ) : null}
-                  </AnimatePresence>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+                      {busy ? "Saving…" : "Enable"}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedId(open ? null : event.id)}
+                      className="inline-flex min-h-11 items-center rounded-full border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-800 transition hover:border-slate-400 lg:min-h-0 lg:text-xs"
+                    >
+                      {open ? "Hide partners" : "Manage partners"}
+                    </button>
+                  </div>
+                </div>
+                {open && enabled ? (
+                  <PartnerShareBlock
+                    event={event}
+                    onViewPartner={onViewPartner}
+                    onEventUpdated={(updated) => {
+                      setEvents((prev) =>
+                        prev.map((row) => (row.id === updated.id ? { ...row, ...updated } : row))
+                      );
+                    }}
+                  />
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
       ) : null}
     </div>
   );
@@ -598,7 +809,7 @@ export default function VendorWorkspacePanel() {
         })}
       </div>
 
-      <div className="relative min-h-[320px] overflow-hidden rounded-3xl border border-slate-200 bg-white p-4 shadow-soft">
+      <div className="relative overflow-hidden rounded-3xl border border-slate-200 bg-white p-4 shadow-soft">
         <WorkspaceTabSwitchLoader show={contentBusy} label="Loading" />
 
         <AnimatePresence mode="wait" initial={false}>

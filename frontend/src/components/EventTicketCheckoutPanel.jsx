@@ -79,10 +79,16 @@ import {
   parseExpiresMs,
   saveEventCheckoutDraft
 } from "../utils/eventCheckoutDraft";
-import { applyCheckoutFees, toBoolFlag } from "../utils/transactionFee";
+import {
+  applyCheckoutFees,
+  computeVendorLinkFlatDiscount,
+  toBoolFlag,
+  vendorLinkPerksFromShare
+} from "../utils/transactionFee";
 import { releaseSeatsioHold } from "../services/seatingService";
 import { isReservedSeating } from "../utils/seatingMode";
 import { resolveVendorCodeForEvent } from "../utils/vendorAttribution";
+import { fetchVendorLinkPerks } from "../services/vendorShareService";
 import {
   SEATSIO_HOLD_MINUTES,
   buildCartFromSelectedSeats,
@@ -222,12 +228,16 @@ const COUPON_HOLD_MESSAGE = `Coupon applied. Complete your booking within ${COUP
 function OrderPriceSummary({
   subtotal,
   discount,
+  couponDiscount = 0,
+  vendorDiscount = 0,
   serviceFee = 0,
   platformFee = 0,
   total,
   ticketCount = 0,
   showDays = 0,
   couponCode = "",
+  feesWaived = false,
+  partnerPerksActive = false,
   seatGroups = null,
   holdCountdown = "",
   onClearSeats = null,
@@ -235,7 +245,10 @@ function OrderPriceSummary({
 }) {
   const showServiceFee = Number(serviceFee) > 0;
   const showPlatformFee = Number(platformFee) > 0;
-  const showDiscount = Number(discount) > 0;
+  const couponOnly = Number(couponDiscount) > 0 ? Number(couponDiscount) : 0;
+  const vendorOnly = Number(vendorDiscount) > 0 ? Number(vendorDiscount) : 0;
+  const combinedDiscount = Number(discount) > 0 ? Number(discount) : couponOnly + vendorOnly;
+  const showCombinedFallback = combinedDiscount > 0 && couponOnly <= 0 && vendorOnly <= 0;
   const hasSeatDetails = Array.isArray(seatGroups) && seatGroups.length > 0;
   const particulars = [];
   if (ticketCount > 0) {
@@ -251,13 +264,22 @@ function OrderPriceSummary({
 
   return (
     <div
-      className={`overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-white via-white to-amber-50/40 shadow-sm ring-1 ring-slate-900/[0.03] ${className}`}
+      className={`overflow-hidden rounded-2xl border bg-gradient-to-br shadow-sm ring-1 ring-slate-900/[0.03] ${
+        partnerPerksActive
+          ? "vendor-perk-summary border-emerald-200 from-emerald-50/80 via-white to-amber-50/50"
+          : "border-slate-200 from-white via-white to-amber-50/40"
+      } ${className}`}
     >
       <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3">
         <div className="min-w-0">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500 lg:text-[10px]">Order summary</p>
           {particulars.length ? (
             <p className="mt-0.5 text-xs font-medium text-slate-600">{particulars.join(" · ")}</p>
+          ) : null}
+          {partnerPerksActive ? (
+            <p className="vendor-perk-chip mt-2 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-100/80 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-900">
+              Partner link perks
+            </p>
           ) : null}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2">
@@ -306,12 +328,31 @@ function OrderPriceSummary({
           <span>Subtotal</span>
           <span className="font-semibold tabular-nums text-slate-800">{formatCheckoutCurrency(subtotal)}</span>
         </div>
-        {showDiscount ? (
+        {couponOnly > 0 ? (
           <div className="flex items-center justify-between gap-3 text-emerald-700">
             <span>
               Discount{couponCode ? ` (${couponCode})` : ""}
             </span>
-            <span className="font-semibold tabular-nums">−{formatCheckoutCurrency(discount)}</span>
+            <span className="font-semibold tabular-nums">−{formatCheckoutCurrency(couponOnly)}</span>
+          </div>
+        ) : null}
+        {vendorOnly > 0 ? (
+          <div className="vendor-perk-row flex items-center justify-between gap-3 text-emerald-700">
+            <span>Partner link discount</span>
+            <span className="font-semibold tabular-nums">−{formatCheckoutCurrency(vendorOnly)}</span>
+          </div>
+        ) : null}
+        {showCombinedFallback ? (
+          <div className="flex items-center justify-between gap-3 text-emerald-700">
+            <span>
+              Discount{couponCode ? ` (${couponCode})` : ""}
+            </span>
+            <span className="font-semibold tabular-nums">−{formatCheckoutCurrency(combinedDiscount)}</span>
+          </div>
+        ) : null}
+        {feesWaived ? (
+          <div className="vendor-perk-row rounded-lg border border-emerald-200/80 bg-emerald-50/80 px-2.5 py-2 text-xs font-semibold text-emerald-900">
+            Service &amp; platform fees waived for this partner link
           </div>
         ) : null}
         {showServiceFee ? (
@@ -447,6 +488,7 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
   const [couponCodeInput, setCouponCodeInput] = useState("");
   const [vendorCodeInput, setVendorCodeInput] = useState("");
   const [vendorCodeLocked, setVendorCodeLocked] = useState(false);
+  const [vendorSharePerks, setVendorSharePerks] = useState(null);
   const [couponHold, setCouponHold] = useState(null);
   const [couponApplying, setCouponApplying] = useState(false);
   const [couponMessage, setCouponMessage] = useState("");
@@ -656,11 +698,44 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
       setVendorCodeLocked(false);
       // Do not keep manually typed codes — attribution is link-only.
       setVendorCodeInput("");
+      setVendorSharePerks(null);
       return;
     }
     setVendorCodeInput(fromLink);
     setVendorCodeLocked(true);
   }, [eventId]);
+
+  useEffect(() => {
+    if (!eventId || !vendorCodeLocked || !vendorCodeInput) {
+      setVendorSharePerks(null);
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetchVendorLinkPerks(eventId, vendorCodeInput);
+        if (cancelled) {
+          return;
+        }
+        const data = res?.data || null;
+        if (!data?.active) {
+          setVendorSharePerks(null);
+          return;
+        }
+        setVendorSharePerks({
+          link_discount_value: data.link_discount_value,
+          link_discount_type: data.link_discount_type
+        });
+      } catch {
+        if (!cancelled) {
+          setVendorSharePerks(null);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [eventId, vendorCodeInput, vendorCodeLocked]);
 
   useEffect(() => {
     if (reservedSeating) {
@@ -887,9 +962,26 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
   const subtotalAmount = awaitingSeatSelection
     ? 0
     : computeCartSubtotal(ticketLevels, checkoutCart, totalDays);
-  const discountAmount =
-    reservedSponsorCheckout || sponsorTicketCount > 0 ? 0 : couponHold ? Number(couponHold.discount || 0) : 0;
   const sponsorOnlyCheckout = reservedSponsorCheckout || sponsorTicketCount > 0;
+  const vendorCodeEnabled = toBoolFlag(event?.vendor_code_enabled, false);
+  const vendorLinkActive =
+    vendorCodeEnabled && vendorCodeLocked && Boolean(String(vendorCodeInput || "").trim()) && !sponsorOnlyCheckout;
+  const vendorPerks = vendorLinkPerksFromShare(vendorSharePerks, event);
+  const couponDiscountAmount = sponsorOnlyCheckout
+    ? 0
+    : couponHold
+      ? Number(couponHold.discount || 0)
+      : 0;
+  const afterCouponAmount = Number(Math.max(0, subtotalAmount - couponDiscountAmount).toFixed(2));
+  const vendorLinkDiscountAmount = computeVendorLinkFlatDiscount(afterCouponAmount, {
+    active: vendorLinkActive,
+    flatDiscount: vendorPerks.flatDiscount,
+    flatDiscountType: vendorPerks.flatDiscountType,
+    ticketCount: attendeeCount
+  });
+  const discountAmount = Number((couponDiscountAmount + vendorLinkDiscountAmount).toFixed(2));
+  const vendorFeesWaived = vendorLinkActive && vendorPerks.waiveFees;
+  const partnerPerksActive = vendorLinkActive && (vendorFeesWaived || vendorLinkDiscountAmount > 0);
   const {
     serviceFeeAmount,
     platformFeeAmount,
@@ -899,15 +991,14 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
     discountAmount,
     event,
     ticketCount: attendeeCount,
-    // Complimentary sponsor comps are free — never add service/platform fees.
-    waiveFees: sponsorOnlyCheckout
+    // Complimentary sponsor comps, or partner-link fee waiver when attribution is locked.
+    waiveFees: sponsorOnlyCheckout || vendorFeesWaived
   });
   // Strictly respect the event's coupon toggle — do not show the box just because
   // the organizer has active coupons that apply to other/all events.
   const couponsEnabled = toBoolFlag(event?.coupon_codes_enabled, true);
   const showCouponCheckout =
     couponsEnabled && attendeeCount > 0 && !reservedSponsorCheckout && sponsorTicketCount < 1;
-  const vendorCodeEnabled = toBoolFlag(event?.vendor_code_enabled, false);
 
   const isCouponHoldApplied = Boolean(couponHold?.holdToken);
 
@@ -1832,15 +1923,25 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
           <OrderPriceSummary
             subtotal={subtotalAmount}
             discount={discountAmount}
+            couponDiscount={couponDiscountAmount}
+            vendorDiscount={vendorLinkDiscountAmount}
             serviceFee={serviceFeeAmount}
             platformFee={platformFeeAmount}
             total={totalAmount}
             ticketCount={attendeeCount}
             showDays={totalDays}
             couponCode={couponHold?.couponCode || ""}
+            feesWaived={vendorFeesWaived}
+            partnerPerksActive={partnerPerksActive}
           />
           {vendorCodeLocked && vendorCodeInput.trim() ? (
-            <p className="text-xs font-semibold text-emerald-800">Partner referral applied</p>
+            <p
+              className={`text-xs font-semibold ${
+                partnerPerksActive ? "vendor-perk-chip text-emerald-800" : "text-emerald-800"
+              }`}
+            >
+              {partnerPerksActive ? "Partner link perks applied" : "Partner referral applied"}
+            </p>
           ) : null}
           <p className="text-sm text-slate-600">
             {needsCardPayment
@@ -1956,12 +2057,16 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
           <OrderPriceSummary
             subtotal={subtotalAmount}
             discount={discountAmount}
+            couponDiscount={couponDiscountAmount}
+            vendorDiscount={vendorLinkDiscountAmount}
             serviceFee={serviceFeeAmount}
             platformFee={platformFeeAmount}
             total={totalAmount}
             ticketCount={attendeeCount}
             showDays={totalDays}
             couponCode={couponHold?.couponCode || ""}
+            feesWaived={vendorFeesWaived}
+            partnerPerksActive={partnerPerksActive}
             seatGroups={reservedSeating ? reservedSeatGroups : null}
             holdCountdown={reservedSeating ? seatHoldCountdown : ""}
             onClearSeats={
@@ -2187,15 +2292,6 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
           </div>
         </div>
       </div>
-
-      {vendorCodeLocked && vendorCodeInput ? (
-        <div className="mb-4 rounded-xl border border-emerald-100 bg-emerald-50/50 px-3.5 py-3">
-          <p className="text-xs font-bold uppercase tracking-wide text-emerald-800 lg:text-[10px]">Partner referral</p>
-          <p className="mt-1 text-xs text-emerald-900/80">
-            This booking is attributed to a partner link. No discount is applied.
-          </p>
-        </div>
-      ) : null}
 
       {!showCouponCheckout ? null : (
         <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50/90 p-3">

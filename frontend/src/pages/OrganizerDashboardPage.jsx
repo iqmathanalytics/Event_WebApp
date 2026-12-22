@@ -31,6 +31,7 @@ import OrganizerCheckInPanel from "../components/OrganizerCheckInPanel";
 import EventAnalyticsSharePanel from "../components/EventAnalyticsSharePanel";
 import SharedAnalyticsList from "../components/SharedAnalyticsList";
 import VendorWorkspacePanel from "../components/VendorWorkspacePanel";
+import OrganizerInterestPanel from "../components/OrganizerInterestPanel";
 import OrganizerSeatingChannelsModal from "../components/seating/OrganizerSeatingChannelsModal";
 import OrganizerSeatingDesignerModal from "../components/seating/OrganizerSeatingDesignerModal";
 import SeatingSideToast from "../components/seating/SeatingSideToast";
@@ -76,6 +77,9 @@ const initialForm = {
   is_yay_deal_event: false,
   deal_event_discount_code: "",
   show_on_events_page: true,
+  sold_out: false,
+  pre_sale: false,
+  pre_sale_city_ids: [],
   service_fee_enabled: false,
   service_fee_type: "percent",
   service_fee_value: "",
@@ -557,6 +561,19 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
           : event.show_on_events_page === 1 ||
             event.show_on_events_page === true ||
             String(event.show_on_events_page) === "1",
+      sold_out:
+        event.sold_out === 1 ||
+        event.sold_out === true ||
+        String(event.sold_out || "") === "1",
+      pre_sale:
+        event.pre_sale === 1 ||
+        event.pre_sale === true ||
+        String(event.pre_sale || "") === "1",
+      pre_sale_city_ids: Array.isArray(event.pre_sale_city_ids)
+        ? event.pre_sale_city_ids.map((id) => Number(id)).filter((id) => id > 0)
+        : event.city_id
+          ? [Number(event.city_id)]
+          : [],
       service_fee_enabled:
         event.service_fee_enabled === 1 ||
         event.service_fee_enabled === true ||
@@ -904,25 +921,33 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
       if (!form.title.trim()) {
         throw new Error("Event title is required.");
       }
-      if (form.schedule_type === "single" && !form.event_date) {
+      const preSaleOn = Boolean(form.pre_sale);
+      if (!preSaleOn && form.schedule_type === "single" && !form.event_date) {
         throw new Error("Event date is required.");
       }
-      if (form.schedule_type === "range" && (!form.event_start_date || !form.event_end_date)) {
+      if (!preSaleOn && form.schedule_type === "range" && (!form.event_start_date || !form.event_end_date)) {
         throw new Error("Start and end dates are required for date range events.");
       }
       if (
+        !preSaleOn &&
         form.schedule_type === "multiple" &&
         !form.event_dates.length
       ) {
         throw new Error("Please add at least one date for multiple-date events.");
       }
-      if (!form.venue_name.trim()) {
+      if (!preSaleOn && !form.venue_name.trim()) {
         throw new Error("Venue name is required.");
       }
       if (isRichTextEmpty(form.description)) {
         throw new Error("Please enter an event description.");
       }
-      if (!form.city_id) {
+      const preSaleCityIds = (Array.isArray(form.pre_sale_city_ids) ? form.pre_sale_city_ids : [])
+        .map((id) => Number(id))
+        .filter((id) => Number.isFinite(id) && id > 0);
+      if (preSaleOn && !preSaleCityIds.length) {
+        throw new Error("Select at least one city for pre-sale.");
+      }
+      if (!preSaleOn && !form.city_id) {
         throw new Error("Please select a city.");
       }
       if (!form.category_id) {
@@ -936,18 +961,20 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
           resolvedTicketMode = "external";
         }
       }
-      if (resolvedTicketMode === "external" && !String(form.ticket_link || "").trim()) {
+      if (!preSaleOn && resolvedTicketMode === "external" && !String(form.ticket_link || "").trim()) {
         throw new Error("Please enter your external ticket page URL.");
       }
       if (resolvedTicketMode === "platform") {
-        const reservedSeating = normalizeSeatingMode(form.seating_mode) === SEATING_MODES.RESERVED;
+        const reservedSeating = !preSaleOn && normalizeSeatingMode(form.seating_mode) === SEATING_MODES.RESERVED;
         if (!reservedSeating) {
-          const seats = Number(form.total_seats);
-          if (!Number.isFinite(seats) || seats < 1) {
-            throw new Error("Enter total seats available for on-site ticket booking (at least 1).");
-          }
-          if (seats > 50000) {
-            throw new Error("Total seats cannot exceed 50,000.");
+          if (!preSaleOn) {
+            const seats = Number(form.total_seats);
+            if (!Number.isFinite(seats) || seats < 1) {
+              throw new Error("Enter total seats available for on-site ticket booking (at least 1).");
+            }
+            if (seats > 50000) {
+              throw new Error("Total seats cannot exceed 50,000.");
+            }
           }
         } else {
           const chartReady = String(
@@ -960,7 +987,7 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
           }
         }
         const levels = serializeTicketLevelsForApi(form.ticket_levels);
-        if (!levels.length) {
+        if (!preSaleOn && !levels.length) {
           throw new Error("Add at least one ticket level for on-site sales (name and price).");
         }
       }
@@ -1025,22 +1052,25 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
       const payload = {
         title: form.title.trim(),
         description: form.description.trim(),
-        event_date: form.event_date || undefined,
+        event_date: form.event_date || (preSaleOn ? null : undefined),
         schedule_type: form.schedule_type,
         event_start_date: form.schedule_type === "range" ? form.event_start_date || undefined : undefined,
         event_end_date: form.schedule_type === "range" ? form.event_end_date || undefined : undefined,
         event_dates: form.schedule_type === "multiple" ? form.event_dates : undefined,
-        event_time: form.event_time || undefined,
+        event_time: form.event_time || (preSaleOn ? null : undefined),
         venue: form.venue_name.trim(),
         venue_name: form.venue_name.trim(),
-        venue_address: form.venue_address.trim() || undefined,
-        google_maps_link: venueMapsUrl,
-        city_id: Number(form.city_id),
+        venue_address: preSaleOn ? form.venue_address.trim() : form.venue_address.trim() || undefined,
+        google_maps_link: preSaleOn ? venueMapsUrl || "" : venueMapsUrl,
+        city_id: preSaleOn ? Number(preSaleCityIds[0]) : Number(form.city_id),
         category_id: Number(form.category_id),
         ticket_sales_mode: resolvedTicketMode,
         seating_mode:
-          resolvedTicketMode === "platform" ? normalizeSeatingMode(form.seating_mode) : SEATING_MODES.GENERAL,
+          preSaleOn || resolvedTicketMode !== "platform"
+            ? SEATING_MODES.GENERAL
+            : normalizeSeatingMode(form.seating_mode),
         total_seats:
+          !preSaleOn &&
           resolvedTicketMode === "platform" &&
           normalizeSeatingMode(form.seating_mode) !== SEATING_MODES.RESERVED
             ? Number(form.total_seats)
@@ -1058,7 +1088,10 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
             : undefined,
         price:
           resolvedTicketMode === "platform"
-            ? Math.min(...serializeTicketLevelsForApi(form.ticket_levels).map((l) => l.price))
+            ? (() => {
+                const levelPrices = serializeTicketLevelsForApi(form.ticket_levels).map((l) => l.price);
+                return levelPrices.length ? Math.min(...levelPrices) : 0;
+              })()
             : form.price === ""
               ? 0
               : Number(form.price),
@@ -1073,6 +1106,9 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
           ? String(form.deal_event_discount_code || "").trim()
           : undefined,
         show_on_events_page: Boolean(form.show_on_events_page),
+        sold_out: preSaleOn ? false : Boolean(form.sold_out),
+        pre_sale: preSaleOn,
+        pre_sale_city_ids: preSaleOn ? preSaleCityIds : [],
         service_fee_enabled: Boolean(form.service_fee_enabled),
         service_fee_type: "percent",
         service_fee_value: 0,
@@ -1088,6 +1124,7 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
           : 0,
         coupon_codes_enabled: Boolean(form.coupon_codes_enabled),
         vendor_code_enabled: Boolean(form.vendor_code_enabled),
+        // Partner-link discount / fee waiver are configured on the Vendor tab per event.
         sponsor_inquiry_enabled: Boolean(form.sponsor_inquiry_enabled),
         influencer_partner_enabled: Boolean(form.influencer_partner_enabled),
         sponsor_contact_email: form.sponsor_inquiry_enabled
@@ -1110,6 +1147,7 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
         form.pending_seatsio_chart_key || editingEvent?.seatsio_chart_key || ""
       ).trim();
       const reservedSeatingSelected =
+        !preSaleOn &&
         resolvedTicketMode === "platform" &&
         normalizeSeatingMode(form.seating_mode) === SEATING_MODES.RESERVED;
       if (reservedSeatingSelected && pendingChartKey) {
@@ -1257,6 +1295,9 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
         ? "Date Range Event"
         : "Single Date Event";
   const selectedCityLabel = cities.find((city) => String(city.value) === String(form.city_id))?.label || "Select City";
+  const selectedPreSaleCityLabels = (Array.isArray(form.pre_sale_city_ids) ? form.pre_sale_city_ids : [])
+    .map((id) => cities.find((city) => String(city.value) === String(id))?.label)
+    .filter(Boolean);
   const selectedCategoryLabel =
     categories.find((category) => String(category.value) === String(form.category_id))?.label || "Select Category";
 
@@ -1379,6 +1420,18 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
             >
               <p className="text-[11px] font-semibold uppercase tracking-wide text-white/70">Check In</p>
               <p className="mt-1 text-sm font-semibold">Door stats</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection("waitlist")}
+              className={`rounded-2xl px-3 py-3 text-left ring-1 ring-white/10 transition ${
+                activeSection === "waitlist"
+                  ? "bg-white/20 ring-2 ring-white/30 shadow-[0_12px_34px_-18px_rgba(255,255,255,0.35)]"
+                  : "bg-white/10 hover:bg-white/15"
+              }`}
+            >
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-white/70">Interest</p>
+              <p className="mt-1 text-sm font-semibold">Lists</p>
             </button>
             <button
               type="button"
@@ -1505,7 +1558,7 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
                         </span>
                       </div>
                       <p className="mt-2 text-xs text-slate-600">
-                        <span className="font-semibold">Date:</span> {formatDateUS(item.event_date)}{" "}
+                        <span className="font-semibold">Date:</span> {formatDateUS(item.event_date) || (item.pre_sale ? "TBA" : "—")}{" "}
                         <span className="px-1 text-slate-300">•</span>
                         <span className="font-semibold">City:</span> {item.city_name || "-"}
                       </p>
@@ -1572,6 +1625,10 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
 
           <HostSectionSlot id="check-in" activeId={displaySection}>
               <OrganizerCheckInPanel events={rows} />
+          </HostSectionSlot>
+
+          <HostSectionSlot id="waitlist" activeId={displaySection}>
+              <OrganizerInterestPanel events={rows} />
           </HostSectionSlot>
         </div>
       </motion.div>
@@ -1732,7 +1789,7 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
                           </span>
                         </div>
                         <div className="mt-2 grid grid-cols-2 gap-1 text-xs text-slate-600">
-                          <p><span className="font-semibold">Date:</span> {formatDateUS(item.event_date)}</p>
+                          <p><span className="font-semibold">Date:</span> {formatDateUS(item.event_date) || (item.pre_sale ? "TBA" : "—")}</p>
                           <p><span className="font-semibold">City:</span> {item.city_name || "-"}</p>
                           <p className="col-span-2"><span className="font-semibold">Price:</span> {formatCurrency(item.price || 0)}</p>
                         </div>
@@ -1815,7 +1872,7 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
                               {item.title}
                             </span>
                           </td>
-                          <td className="px-3 py-2.5 whitespace-nowrap text-slate-600">{formatDateUS(item.event_date)}</td>
+                          <td className="px-3 py-2.5 whitespace-nowrap text-slate-600">{formatDateUS(item.event_date) || (item.pre_sale ? "TBA" : "—")}</td>
                           <td className="px-3 py-2.5 text-slate-600">
                             <span className="block truncate" title={item.city_name || ""}>
                               {item.city_name || "-"}
@@ -1907,6 +1964,10 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
           <HostSectionSlot id="check-in" activeId={displaySection}>
               <OrganizerCheckInPanel events={rows} />
           </HostSectionSlot>
+
+          <HostSectionSlot id="waitlist" activeId={displaySection}>
+              <OrganizerInterestPanel events={rows} />
+          </HostSectionSlot>
           </div>
         </section>
       </motion.div>
@@ -1915,9 +1976,9 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
 
       {isFormOpen
         ? createPortal(
-            <div className="fixed inset-0 z-[210] flex items-start justify-center bg-slate-900/45 p-4 sm:items-center">
-              <div className="popup-modal hide-scrollbar max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-3xl border border-slate-200 bg-white shadow-2xl">
-                <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-200 bg-white/95 px-5 py-4 backdrop-blur">
+            <div className="fixed inset-0 z-[210] flex items-start justify-center bg-slate-900/45 p-0 sm:items-center sm:p-4">
+              <div className="popup-modal flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
+                <div className="z-10 flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 bg-white/95 px-5 py-4 backdrop-blur">
                   <div>
                     <h3 className="text-lg font-semibold">{editingEvent ? "Edit Event Listing" : "Create New Event Listing"}</h3>
                     <p className="mt-0.5 text-sm text-slate-500">
@@ -1934,7 +1995,7 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
                   ref={formPanelRef}
                   noValidate
                   onSubmit={submitForm}
-                  className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2"
+                  className="hide-scrollbar grid min-h-0 flex-1 grid-cols-1 content-start gap-3 overflow-y-auto p-5 sm:grid-cols-2"
                 >
               <FormField label="Event Title" hint="Use a clear title attendees can instantly understand." example="Summer Startup Mixer" className="sm:col-span-2">
                 <input
@@ -1986,10 +2047,24 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
                 />
               </FormField>
               {form.schedule_type === "single" ? (
-                <FormField label="Event Date" hint="Choose the primary date for this event." className="sm:col-span-2">
+                <FormField
+                  label="Event Date"
+                  hint={
+                    form.pre_sale
+                      ? "Optional during pre-sale. Leave blank and the public page will say the date is still to be announced."
+                      : "Choose the primary date for this event."
+                  }
+                  className="sm:col-span-2"
+                >
                   <FilterPopupField
                     label="Date"
-                    value={form.event_date ? formatDateUS(form.event_date) : "Select event date"}
+                    value={
+                      form.event_date
+                        ? formatDateUS(form.event_date)
+                        : form.pre_sale
+                          ? "Date to be announced"
+                          : "Select event date"
+                    }
                     isActive={activeFormPanel === "event_date"}
                     onToggle={(e) => {
                       e.stopPropagation();
@@ -2006,6 +2081,15 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
                       />
                     }
                   />
+                  {form.pre_sale && form.event_date ? (
+                    <button
+                      type="button"
+                      onClick={() => setForm((prev) => ({ ...prev, event_date: "" }))}
+                      className="mt-2 text-xs font-semibold text-slate-600 underline-offset-2 hover:underline"
+                    >
+                      Clear date — announce later
+                    </button>
+                  ) : null}
                 </FormField>
               ) : null}
               {form.schedule_type === "multiple" ? (
@@ -2109,7 +2193,15 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
                   </FormField>
                 </>
               ) : null}
-              <FormField label="Event Time" hint="Optional event start time." example="18:30">
+              <FormField
+                label="Event Time"
+                hint={
+                  form.pre_sale
+                    ? "Optional during pre-sale. Leave blank if the start time is still to be announced."
+                    : "Optional event start time."
+                }
+                example="18:30"
+              >
                 <input
                   type="time"
                   value={form.event_time}
@@ -2120,9 +2212,18 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
               <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:col-span-2">
                 <p className="text-sm font-semibold text-slate-900">Event Location</p>
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <FormField label="Venue Name" hint="Name of the venue where event is hosted." example="Downtown Convention Center" className="sm:col-span-2">
+                  <FormField
+                    label="Venue Name"
+                    hint={
+                      form.pre_sale
+                        ? "Optional during pre-sale. Guests will see a friendly “to be announced” note until you add it."
+                        : "Name of the venue where event is hosted."
+                    }
+                    example="Downtown Convention Center"
+                    className="sm:col-span-2"
+                  >
                     <input
-                      required
+                      required={!form.pre_sale}
                       value={form.venue_name}
                       onChange={(e) => setForm((prev) => ({ ...prev, venue_name: e.target.value }))}
                       className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
@@ -2145,7 +2246,56 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
                   </FormField>
                 </div>
               </div>
-              <FormField label="City" hint="City where this event is being held.">
+              <FormField
+                label={form.pre_sale ? "Pre-sale cities" : "City"}
+                hint={
+                  form.pre_sale
+                    ? "Select every city where this pre-sale should appear. Guests pick one of these cities on the interest form."
+                    : "City where this event is being held."
+                }
+              >
+                {form.pre_sale ? (
+                  <div className="hide-scrollbar max-h-56 space-y-1 overflow-y-auto rounded-xl border border-slate-300 bg-white p-2">
+                    {cities.map((city) => {
+                      const checked = (form.pre_sale_city_ids || []).some(
+                        (id) => String(id) === String(city.value)
+                      );
+                      return (
+                        <label
+                          key={city.value}
+                          className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              setForm((prev) => {
+                                const current = Array.isArray(prev.pre_sale_city_ids)
+                                  ? prev.pre_sale_city_ids.map((id) => Number(id))
+                                  : [];
+                                const nextIds = e.target.checked
+                                  ? [...new Set([...current, Number(city.value)])]
+                                  : current.filter((id) => id !== Number(city.value));
+                                return {
+                                  ...prev,
+                                  pre_sale_city_ids: nextIds,
+                                  city_id: nextIds[0] ? String(nextIds[0]) : prev.city_id
+                                };
+                              });
+                            }}
+                            className="h-4 w-4 rounded border-slate-300"
+                          />
+                          {city.label}
+                        </label>
+                      );
+                    })}
+                    <p className="px-2 pt-1 text-[11px] text-slate-500">
+                      {selectedPreSaleCityLabels.length
+                        ? selectedPreSaleCityLabels.join(" · ")
+                        : "Choose at least one city."}
+                    </p>
+                  </div>
+                ) : (
                 <FilterPopupField
                   label="City"
                   value={selectedCityLabel}
@@ -2174,6 +2324,7 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
                     </div>
                   }
                 />
+                )}
               </FormField>
               <FormField label="Category" hint="Choose the best matching event category.">
                 <FilterPopupField
@@ -2208,9 +2359,11 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
               <FormField
                 label="Where tickets are sold"
                 hint={
-                  showPlatformTicketOptions
-                    ? "Choose whether guests buy on an external ticketing page or book directly on this site."
-                    : "List an external ticket link, or request on-site sales through Book My Tickets."
+                  form.pre_sale
+                    ? "Optional during pre-sale. You can choose where tickets are sold later."
+                    : showPlatformTicketOptions
+                      ? "Choose whether guests buy on an external ticketing page or book directly on this site."
+                      : "List an external ticket link, or request on-site sales through Book My Tickets."
                 }
                 className="sm:col-span-2"
               >
@@ -2305,7 +2458,11 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
               {(form.ticket_sales_mode || "external") === "external" ? (
                 <FormField
                   label="Ticket link"
-                  hint="Required for external sales. Paste the full URL to your ticketing page."
+                  hint={
+                    form.pre_sale
+                      ? "Optional during pre-sale. Paste the full URL to your ticketing page when it is ready."
+                      : "Required for external sales. Paste the full URL to your ticketing page."
+                  }
                   example="https://tickets.example.com/event-123"
                   className="sm:col-span-2"
                 >
@@ -2379,6 +2536,62 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
                       <span className="block text-xs text-slate-500">
                         When off, this event is hidden from the public site — events page, home, and public detail links
                         (same as admin inactive). Ticket acceptance is controlled separately from My Events.
+                      </span>
+                    </span>
+                  </label>
+
+                  <label className="flex cursor-pointer items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.sold_out)}
+                      onChange={(e) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          sold_out: e.target.checked,
+                          pre_sale: e.target.checked ? false : prev.pre_sale
+                        }))
+                      }
+                      className="mt-1 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-500"
+                    />
+                    <span>
+                      <span className="block text-sm font-medium text-slate-900">Sold out</span>
+                      <span className="block text-xs text-slate-500">
+                        When on, the event page shows a sold-out message and a waitlist form instead of ticket
+                        purchase. Uncheck and save to restore normal checkout. Waitlist entries stay on the Interest
+                        tab.
+                      </span>
+                    </span>
+                  </label>
+
+                  <label className="flex cursor-pointer items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.pre_sale)}
+                      onChange={(e) =>
+                        setForm((prev) => {
+                          const on = e.target.checked;
+                          const seeded = Array.isArray(prev.pre_sale_city_ids) && prev.pre_sale_city_ids.length
+                            ? prev.pre_sale_city_ids
+                            : prev.city_id
+                              ? [Number(prev.city_id)]
+                              : [];
+                          return {
+                            ...prev,
+                            pre_sale: on,
+                            sold_out: on ? false : prev.sold_out,
+                            pre_sale_city_ids: on ? seeded : prev.pre_sale_city_ids,
+                            seating_mode: on ? SEATING_MODES.GENERAL : prev.seating_mode
+                          };
+                        })
+                      }
+                      className="mt-1 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-500"
+                    />
+                    <span>
+                      <span className="block text-sm font-medium text-slate-900">Pre-sale</span>
+                      <span className="block text-xs text-slate-500">
+                        Collect interest before tickets go on sale. Date, venue, and seating can wait. The event
+                        lists in every city you select, and guests fill a short pre-sale form. Uncheck and save to
+                        open normal checkout — saved requests stay on the Interest tab.
                       </span>
                     </span>
                   </label>
@@ -2496,8 +2709,8 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
                               Vendor link tracking
                             </span>
                             <span className="block text-xs text-slate-500">
-                              Invite partners from the Vendor tab and share their unique event link. Bookings from that
-                              link are attributed automatically — guests never enter a code.
+                              Invite partners from the Vendor tab and set a discount per partner (% or flat, per
+                              booking or per seat). Bookings from those links are attributed automatically.
                             </span>
                           </span>
                         </label>
@@ -2670,6 +2883,7 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
               </div>
               {(form.ticket_sales_mode || "external") === "platform" ? (
                 <EventTicketLevelsEditor
+                  optional={Boolean(form.pre_sale)}
                   levels={form.ticket_levels}
                   onChange={(ticket_levels) => setForm((prev) => ({ ...prev, ticket_levels }))}
                   tiersSort={form.ticket_tiers_sort || "price_asc"}
@@ -2689,7 +2903,7 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
                   />
                 </FormField>
               )}
-              {(form.ticket_sales_mode || "external") === "platform" ? (
+              {(form.ticket_sales_mode || "external") === "platform" && !form.pre_sale ? (
                 <>
                   <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:col-span-2">
                     <p className="text-sm font-semibold text-slate-900">Seated and Non Seated Event</p>
@@ -3023,23 +3237,24 @@ const OrganizerDashboardPage = forwardRef(function OrganizerDashboardPage(
                   })}
                 </div>
               </div>
-              <div className="sm:col-span-2 flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={closeForm}
-                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
-                >
-                  {saving ? "Saving..." : editingEvent ? "Update Event" : "Submit Event"}
-                </button>
-              </div>
                 </form>
+                <div className="popup-actions flex shrink-0 justify-end gap-2 border-t border-slate-200 bg-white px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+                  <button
+                    type="button"
+                    onClick={closeForm}
+                    className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    form="organizer-event-form"
+                    disabled={saving}
+                    className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                  >
+                    {saving ? "Saving..." : editingEvent ? "Update Event" : "Submit Event"}
+                  </button>
+                </div>
               </div>
             </div>,
             document.body

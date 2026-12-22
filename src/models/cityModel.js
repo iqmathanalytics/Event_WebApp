@@ -118,6 +118,22 @@ async function listDropdownCities({ q = "", limit = 64 } = {}) {
   return rows;
 }
 
+async function listCitiesByIds(ids) {
+  const uniq = [...new Set((ids || []).map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0))];
+  if (!uniq.length) {
+    return [];
+  }
+  const placeholders = uniq.map(() => "?").join(", ");
+  const [rows] = await pool.query(
+    `SELECT id, name, state, slug
+     FROM cities
+     WHERE id IN (${placeholders})`,
+    uniq
+  );
+  const byId = new Map(rows.map((row) => [Number(row.id), row]));
+  return uniq.map((id) => byId.get(id)).filter(Boolean);
+}
+
 async function findCityById(id) {
   const [rows] = await pool.query(
     `SELECT id, name, state, slug, show_in_dropdown, is_active
@@ -143,5 +159,6 @@ module.exports = {
   listCitiesBySlugs,
   listDropdownCities,
   findCityById,
+  listCitiesByIds,
   setCityDropdownFlag
 };

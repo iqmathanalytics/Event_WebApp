@@ -13,11 +13,14 @@ const {
 } = require("../utils/eventTicketLevels");
 const { parsePromoVideoUrls, promoVideoUrlsDbValue } = require("../utils/youtubeVideo");
 const { sqlAssignFragment, toJsonDbString } = require("../utils/jsonDb");
+const { listCitiesByIds } = require("./cityModel");
+const { parsePreSaleCityIds, CITY_FILTER_SQL } = require("../utils/eventPreSale");
 
 const UPCOMING_EVENT_SQL = `(
   (e.schedule_type = 'range' AND e.event_end_date >= CURDATE())
   OR (e.schedule_type = 'multiple' AND e.event_date >= CURDATE())
   OR ((e.schedule_type = 'single' OR e.schedule_type IS NULL) AND e.event_date >= CURDATE())
+  OR (IFNULL(e.pre_sale, 0) = 1 AND e.event_date IS NULL)
 )`;
 
 const PUBLIC_LISTED_SQL = `e.is_listed = 1 AND e.show_on_events_page = 1`;
@@ -47,6 +50,9 @@ const EVENT_CARD_SELECT_SQL = `e.id,
        e.is_listed,
        e.show_on_events_page,
        e.accept_bookings,
+       e.sold_out,
+       e.pre_sale,
+       e.pre_sale_city_ids,
        e.home_featured,
        e.home_featured_at,
        e.is_yay_deal_event,
@@ -131,8 +137,50 @@ async function attachDiscoveryCounts(rows) {
   }));
 }
 
+async function attachPreSaleCities(rows) {
+  if (!Array.isArray(rows) || !rows.length) {
+    return rows;
+  }
+  const ids = [
+    ...new Set(
+      rows.flatMap((row) => {
+        const parsed = parsePreSaleCityIds(row.pre_sale_city_ids);
+        if (parsed.length) {
+          return parsed;
+        }
+        const fallback = Number(row.city_id);
+        return Number.isFinite(fallback) && fallback > 0 ? [fallback] : [];
+      })
+    )
+  ];
+  const cities = ids.length ? await listCitiesByIds(ids) : [];
+  const byId = new Map(cities.map((city) => [Number(city.id), city]));
+  return rows.map((row) => {
+    const cityIds = parsePreSaleCityIds(row.pre_sale_city_ids);
+    const resolvedIds = cityIds.length
+      ? cityIds
+      : Number(row.city_id) > 0
+        ? [Number(row.city_id)]
+        : [];
+    return {
+      ...row,
+      pre_sale_city_ids: cityIds,
+      pre_sale_cities: resolvedIds
+        .map((id) => byId.get(id))
+        .filter(Boolean)
+        .map((city) => ({
+          id: Number(city.id),
+          name: String(city.name || "City"),
+          state: city.state ? String(city.state) : "",
+          label: city.state ? `${city.name}, ${city.state}` : String(city.name || "City")
+        }))
+    };
+  });
+}
+
 async function mapDiscoveryRows(rows) {
-  return attachDiscoveryCounts((rows || []).map(normalizeEventRow));
+  const withCounts = await attachDiscoveryCounts((rows || []).map(normalizeEventRow));
+  return attachPreSaleCities(withCounts);
 }
 
 function parseHighlights(value) {
@@ -213,6 +261,19 @@ function normalizeCheckoutConfigFromPayload(payload = {}) {
   const serviceEnabled = toBoolFlag(payload.service_fee_enabled, false);
   const platformEnabled = toBoolFlag(payload.platform_fee_enabled, false);
   const vendorEnabled = toBoolFlag(payload.vendor_code_enabled, false);
+  const vendorLinkWaiveFees =
+    vendorEnabled && toBoolFlag(payload.vendor_link_waive_fees, false);
+  const vendorLinkFlatDiscount = vendorEnabled
+    ? Math.max(0, Number(payload.vendor_link_flat_discount) || 0)
+    : 0;
+  const rawDiscountType = String(payload.vendor_link_flat_discount_type || "per_booking").toLowerCase();
+  const vendorLinkFlatDiscountType = !vendorEnabled
+    ? "per_booking"
+    : rawDiscountType === "per_seat"
+      ? "per_seat"
+      : rawDiscountType === "percent"
+        ? "percent"
+        : "per_booking";
   const sponsorEnabled = toBoolFlag(payload.sponsor_inquiry_enabled, false);
   const influencerPartnerEnabled = toBoolFlag(payload.influencer_partner_enabled, false);
   const sponsorTicketsEnabled = toBoolFlag(payload.sponsor_tickets_enabled, false);
@@ -236,10 +297,13 @@ function normalizeCheckoutConfigFromPayload(payload = {}) {
     platform_fee_type: normalizePlatformFeeType(payload.platform_fee_type),
     platform_fee_value: Math.max(0, Number(payload.platform_fee_value) || 0),
     vendor_code_enabled: vendorEnabled ? 1 : 0,
-    // Tracking-only: organizers no longer configure a code or discount.
+    // Tracking code is share-generated; legacy vendor_discount_* stay unused.
     vendor_code: null,
     vendor_discount_type: "percent",
     vendor_discount_value: 0,
+    vendor_link_waive_fees: vendorLinkWaiveFees ? 1 : 0,
+    vendor_link_flat_discount: vendorLinkFlatDiscount,
+    vendor_link_flat_discount_type: vendorLinkFlatDiscountType,
     coupon_codes_enabled: toBoolFlag(payload.coupon_codes_enabled, true) ? 1 : 0,
     sponsor_inquiry_enabled: sponsorEnabled ? 1 : 0,
     influencer_partner_enabled: influencerPartnerEnabled ? 1 : 0,
@@ -250,6 +314,12 @@ function normalizeCheckoutConfigFromPayload(payload = {}) {
     sponsor_tickets_enabled: sponsorTicketsEnabled ? 1 : 0,
     show_on_events_page: toBoolFlag(payload.show_on_events_page, true) ? 1 : 0,
     accept_bookings: toBoolFlag(payload.accept_bookings, true) ? 1 : 0,
+    sold_out: toBoolFlag(payload.sold_out, false) ? 1 : 0,
+    pre_sale: toBoolFlag(payload.pre_sale, false) ? 1 : 0,
+    pre_sale_city_ids: (() => {
+      const ids = parsePreSaleCityIds(payload.pre_sale_city_ids);
+      return ids.length ? JSON.stringify(ids) : null;
+    })(),
     // Mirrors show_on_events_page so new events stay consistent with admin Active.
     is_listed: toBoolFlag(
       Object.prototype.hasOwnProperty.call(payload, "is_listed")
@@ -299,6 +369,14 @@ function normalizeEventRow(row) {
         ? "fixed_amount"
         : "percent",
     vendor_discount_value: Number(row.vendor_discount_value) || 0,
+    vendor_link_waive_fees: toBoolFlag(row.vendor_link_waive_fees, false),
+    vendor_link_flat_discount: Math.max(0, Number(row.vendor_link_flat_discount) || 0),
+    vendor_link_flat_discount_type: (() => {
+      const t = String(row.vendor_link_flat_discount_type || "per_booking").toLowerCase();
+      if (t === "per_seat") return "per_seat";
+      if (t === "percent") return "percent";
+      return "per_booking";
+    })(),
     coupon_codes_enabled: toBoolFlag(row.coupon_codes_enabled, true),
     sponsor_inquiry_enabled: toBoolFlag(row.sponsor_inquiry_enabled, false),
     influencer_partner_enabled: toBoolFlag(row.influencer_partner_enabled, false),
@@ -313,6 +391,9 @@ function normalizeEventRow(row) {
     sponsor_tickets_enabled: toBoolFlag(row.sponsor_tickets_enabled, false),
     show_on_events_page: toBoolFlag(row.show_on_events_page, true),
     accept_bookings: toBoolFlag(row.accept_bookings, true),
+    sold_out: toBoolFlag(row.sold_out, false),
+    pre_sale: toBoolFlag(row.pre_sale, false),
+    pre_sale_city_ids: parsePreSaleCityIds(row.pre_sale_city_ids),
     home_featured: toBoolFlag(row.home_featured, false),
     event_highlights: parseHighlights(row.event_highlights),
     gallery_image_urls: parseGalleryImageUrls(row.gallery_image_urls),
@@ -431,23 +512,24 @@ async function createEvent(payload) {
        service_fee_enabled, service_fee_type, service_fee_value,
        platform_fee_enabled, platform_fee_type, platform_fee_value,
        vendor_code_enabled, vendor_code, vendor_discount_type, vendor_discount_value,
+       vendor_link_waive_fees, vendor_link_flat_discount, vendor_link_flat_discount_type,
        coupon_codes_enabled, sponsor_inquiry_enabled, influencer_partner_enabled,
        sponsor_contact_email, sponsor_contact_phone,
        influencer_partner_contact_email, influencer_partner_contact_phone,
        sponsor_tickets_enabled,
-       show_on_events_page, accept_bookings, is_listed,
+       show_on_events_page, accept_bookings, sold_out, pre_sale, pre_sale_city_ids, is_listed,
        status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), ?, ?, NOW(), NOW())`,
     [
       title,
       description || null,
-      event_date,
+      event_date || null,
       scheduleType,
       event_start_date || null,
       event_end_date || null,
       eventDatesValue,
       event_time || null,
-      venue,
+      String(venue || venue_name || "").trim(),
       city_id,
       category_id,
       venue_name || venue,
@@ -482,6 +564,9 @@ async function createEvent(payload) {
       checkoutConfig.vendor_code,
       checkoutConfig.vendor_discount_type,
       checkoutConfig.vendor_discount_value,
+      checkoutConfig.vendor_link_waive_fees,
+      checkoutConfig.vendor_link_flat_discount,
+      checkoutConfig.vendor_link_flat_discount_type,
       checkoutConfig.coupon_codes_enabled,
       checkoutConfig.sponsor_inquiry_enabled,
       checkoutConfig.influencer_partner_enabled,
@@ -492,6 +577,9 @@ async function createEvent(payload) {
       checkoutConfig.sponsor_tickets_enabled,
       checkoutConfig.show_on_events_page,
       checkoutConfig.accept_bookings,
+      checkoutConfig.sold_out,
+      checkoutConfig.pre_sale,
+      checkoutConfig.pre_sale_city_ids,
       checkoutConfig.is_listed,
       initialStatus
     ]
@@ -566,7 +654,9 @@ async function queryEventDetail({ id, slug, publicOnly }) {
     `${EVENT_DETAIL_SELECT_SQL} WHERE ${where.join(" AND ")} LIMIT 1`,
     params
   );
-  const [event] = await attachDiscoveryCounts((rows || []).map(normalizeEventRow));
+  const [event] = await attachPreSaleCities(
+    await attachDiscoveryCounts((rows || []).map(normalizeEventRow))
+  );
   return event || null;
 }
 
@@ -724,7 +814,7 @@ async function listEventsByOrganizer(organizerId) {
      ORDER BY e.created_at DESC`,
     [organizerId]
   );
-  return rows.map(normalizeEventRow);
+  return attachPreSaleCities(rows.map(normalizeEventRow));
 }
 
 async function updateEventByOrganizer({ eventId, organizerId, updates }) {
@@ -769,6 +859,9 @@ async function updateEventByOrganizer({ eventId, organizerId, updates }) {
     "vendor_code",
     "vendor_discount_type",
     "vendor_discount_value",
+    "vendor_link_waive_fees",
+    "vendor_link_flat_discount",
+    "vendor_link_flat_discount_type",
     "coupon_codes_enabled",
     "sponsor_inquiry_enabled",
     "influencer_partner_enabled",
@@ -779,6 +872,9 @@ async function updateEventByOrganizer({ eventId, organizerId, updates }) {
     "sponsor_tickets_enabled",
     "show_on_events_page",
     "accept_bookings",
+    "sold_out",
+    "pre_sale",
+    "pre_sale_city_ids",
     "is_listed",
     "ticket_levels",
     "ticket_levels_json",
@@ -794,6 +890,24 @@ async function updateEventByOrganizer({ eventId, organizerId, updates }) {
       }
       if (key === "event_dates" && Array.isArray(value)) {
         return ["event_dates_json", JSON.stringify(normalizeDateList(value))];
+      }
+      if (key === "pre_sale_city_ids") {
+        const ids = parsePreSaleCityIds(value);
+        return [key, ids.length ? JSON.stringify(ids) : null];
+      }
+      if (key === "event_date" || key === "event_start_date" || key === "event_end_date" || key === "event_time") {
+        if (value == null || value === "") {
+          return [key, null];
+        }
+        return [key, value];
+      }
+      if (key === "venue" || key === "venue_name" || key === "venue_address") {
+        const text = String(value || "").trim();
+        return [key, key === "venue_address" ? text || null : text];
+      }
+      if (key === "google_maps_link") {
+        const text = String(value || "").trim();
+        return [key, text || null];
       }
       if (key === "price_per_day") {
         return ["price", value];
@@ -842,12 +956,15 @@ async function updateEventByOrganizer({ eventId, organizerId, updates }) {
         key === "service_fee_enabled" ||
         key === "platform_fee_enabled" ||
         key === "vendor_code_enabled" ||
+        key === "vendor_link_waive_fees" ||
         key === "coupon_codes_enabled" ||
         key === "sponsor_inquiry_enabled" ||
         key === "influencer_partner_enabled" ||
         key === "sponsor_tickets_enabled" ||
         key === "show_on_events_page" ||
         key === "accept_bookings" ||
+        key === "sold_out" ||
+        key === "pre_sale" ||
         key === "is_listed"
       ) {
         const defaultOn =
@@ -890,13 +1007,20 @@ async function updateEventByOrganizer({ eventId, organizerId, updates }) {
           String(value || "percent").toLowerCase() === "fixed_amount" ? "fixed_amount" : "percent"
         ];
       }
-      if (key === "vendor_discount_value") {
+      if (key === "vendor_discount_value" || key === "vendor_link_flat_discount") {
         return [key, Math.max(0, Number(value) || 0)];
+      }
+      if (key === "vendor_link_flat_discount_type") {
+        const t = String(value || "per_booking").toLowerCase();
+        return [
+          key,
+          t === "per_seat" ? "per_seat" : t === "percent" ? "percent" : "per_booking"
+        ];
       }
       return [key, value];
     });
 
-  // Clear legacy organizer vendor discount config when toggling the tracking flag.
+  // Clear vendor tracking + link perks when the flag is toggled off / rewritten.
   if (Object.prototype.hasOwnProperty.call(updates, "vendor_code_enabled")) {
     if (!Object.prototype.hasOwnProperty.call(updates, "vendor_code")) {
       entries.push(["vendor_code", null]);
@@ -906,6 +1030,17 @@ async function updateEventByOrganizer({ eventId, organizerId, updates }) {
     }
     if (!Object.prototype.hasOwnProperty.call(updates, "vendor_discount_type")) {
       entries.push(["vendor_discount_type", "percent"]);
+    }
+    if (!toBoolFlag(updates.vendor_code_enabled, false)) {
+      if (!Object.prototype.hasOwnProperty.call(updates, "vendor_link_waive_fees")) {
+        entries.push(["vendor_link_waive_fees", 0]);
+      }
+      if (!Object.prototype.hasOwnProperty.call(updates, "vendor_link_flat_discount")) {
+        entries.push(["vendor_link_flat_discount", 0]);
+      }
+      if (!Object.prototype.hasOwnProperty.call(updates, "vendor_link_flat_discount_type")) {
+        entries.push(["vendor_link_flat_discount_type", "per_booking"]);
+      }
     }
   }
 
@@ -1006,8 +1141,8 @@ async function listEvents({ filters, pagination }) {
     conditions.push("e.show_on_events_page = 1");
   }
   if (filters.cityId) {
-    conditions.push("(e.home_featured = 1 OR e.city_id = ?)");
-    whereValues.push(filters.cityId);
+    conditions.push(CITY_FILTER_SQL);
+    whereValues.push(filters.cityId, JSON.stringify(Number(filters.cityId)));
   }
   if (filters.categoryId) {
     conditions.push("e.category_id = ?");
@@ -1098,9 +1233,9 @@ async function listEvents({ filters, pagination }) {
 
 async function listFeaturedEvents({ cityId, limit = 6 }) {
   const values = [];
-  const cityClause = cityId ? "AND (e.home_featured = 1 OR e.city_id = ?)" : "";
+  const cityClause = cityId ? `AND ${CITY_FILTER_SQL}` : "";
   if (cityId) {
-    values.push(cityId);
+    values.push(cityId, JSON.stringify(Number(cityId)));
   }
   values.push(limit);
 

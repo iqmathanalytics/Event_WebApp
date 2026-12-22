@@ -29,6 +29,8 @@ const {
 const {
   createVendorShareSchema,
   revokeVendorShareSchema,
+  updateVendorSharePerksSchema,
+  publicVendorLinkPerksSchema,
   acceptVendorInviteSchema,
   vendorInsightsSchema,
   vendorHitSchema,
@@ -40,6 +42,16 @@ const {
   checkInLinkIdParamsSchema
 } = require("../validators/eventCheckInLinkValidator");
 const eventCheckInLinkController = require("../controllers/eventCheckInLinkController");
+const eventWaitlistController = require("../controllers/eventWaitlistController");
+const {
+  joinWaitlistSchema,
+  listWaitlistSchema
+} = require("../validators/eventWaitlistValidator");
+const eventPresaleController = require("../controllers/eventPresaleController");
+const {
+  joinPresaleSchema,
+  listPresaleSchema
+} = require("../validators/eventPresaleValidator");
 const { publicCacheMiddleware } = require("../middleware/publicCacheMiddleware");
 
 const router = express.Router();
@@ -230,10 +242,46 @@ router.delete(
   validateRequest(revokeVendorShareSchema),
   eventVendorShareController.revokeEventVendorShare
 );
+router.patch(
+  "/:eventId/vendor-shares/:shareId/perks",
+  authMiddleware,
+  organizerAccessMiddleware,
+  validateRequest(updateVendorSharePerksSchema),
+  eventVendorShareController.updateEventVendorSharePerks
+);
+router.get(
+  "/:eventId/vendor-link-perks",
+  validateRequest(publicVendorLinkPerksSchema),
+  eventVendorShareController.getPublicVendorLinkPerks
+);
 router.post(
   "/:eventId/vendor-hits",
   validateRequest(vendorHitSchema),
   eventVendorShareController.recordVendorHit
+);
+router.post(
+  "/:eventId/waitlist",
+  validateRequest(joinWaitlistSchema),
+  eventWaitlistController.joinEventWaitlist
+);
+router.get(
+  "/:eventId/waitlist",
+  authMiddleware,
+  organizerAccessMiddleware,
+  validateRequest(listWaitlistSchema),
+  eventWaitlistController.listEventWaitlist
+);
+router.post(
+  "/:eventId/presale",
+  validateRequest(joinPresaleSchema),
+  eventPresaleController.joinEventPresale
+);
+router.get(
+  "/:eventId/presale",
+  authMiddleware,
+  organizerAccessMiddleware,
+  validateRequest(listPresaleSchema),
+  eventPresaleController.listEventPresale
 );
 
 router.get(

@@ -52,6 +52,7 @@ const HOST_TAB_KEYS = new Set([
   "vendor-codes",
   "vendor",
   "check-in",
+  "waitlist",
   "offers"
 ]);
 
@@ -62,7 +63,8 @@ const ORGANIZER_SECTION_BY_TAB = {
   coupons: "coupons",
   "vendor-codes": "vendor-codes",
   vendor: "vendor-codes",
-  "check-in": "check-in"
+  "check-in": "check-in",
+  waitlist: "waitlist"
 };
 
 const ORGANIZER_WORKSPACE_TABS = [
@@ -72,6 +74,7 @@ const ORGANIZER_WORKSPACE_TABS = [
   { key: "coupons", label: "Coupons" },
   { key: "vendor", label: "Vendor", shortLabel: "Vendor" },
   { key: "check-in", label: "Check In", shortLabel: "Check In" },
+  { key: "waitlist", label: "Interest", shortLabel: "Interest" },
   { key: "offers", label: "Offers & Creator Spotlights", shortLabel: "Offers & Spotlights" }
 ];
 
@@ -332,11 +335,18 @@ function UserDashboardPage() {
     user,
     accessToken,
     refreshToken,
+    authReady,
     login,
     canPostDeals,
     canSellPlatformTickets,
     refreshSession
   } = useAuth();
+  const loginRef = useRef(login);
+  const userRef = useRef(user);
+  const refreshSessionRef = useRef(refreshSession);
+  loginRef.current = login;
+  userRef.current = user;
+  refreshSessionRef.current = refreshSession;
   const [platformTicketRequestOpen, setPlatformTicketRequestOpen] = useState(false);
   const { favorites, loading: favoritesLoading, toggleFavorite } = useFavorites();
   const [bookings, setBookings] = useState([]);
@@ -372,6 +382,7 @@ function UserDashboardPage() {
   }, []);
   const [hostingWorkspaceMounted, setHostingWorkspaceMounted] = useState(true);
   const inviteHandledRef = useRef("");
+  const inviteInFlightRef = useRef("");
   const [profileEditorTab, setProfileEditorTab] = useState("basic");
   const [profileForm, setProfileForm] = useState({
     first_name: "",
@@ -844,12 +855,14 @@ function UserDashboardPage() {
   }, [location.search]);
 
   useEffect(() => {
-    const token = String(new URLSearchParams(location.search).get("invite") || "").trim();
-    if (!token || inviteHandledRef.current === token) {
-      return undefined;
+    if (!authReady || !accessToken) {
+      return;
     }
-    inviteHandledRef.current = token;
-    let cancelled = false;
+    const token = String(new URLSearchParams(location.search).get("invite") || "").trim();
+    if (!token || inviteHandledRef.current === token || inviteInFlightRef.current === token) {
+      return;
+    }
+    inviteInFlightRef.current = token;
     (async () => {
       setInviteError("");
       setInviteNotice("Accepting invitation…");
@@ -857,19 +870,17 @@ function UserDashboardPage() {
       setMobileWorkspaceTab("shared");
       try {
         const res = await acceptAnalyticsInvite(token);
-        if (cancelled) {
-          return;
-        }
+        inviteHandledRef.current = token;
         const acceptedUser = res?.data?.user;
         if (acceptedUser) {
           const access = localStorage.getItem("accessToken");
           const refreshTok = localStorage.getItem("refreshToken");
-          if (access && refreshTok && typeof login === "function") {
-            login({
+          if (access && refreshTok && typeof loginRef.current === "function") {
+            loginRef.current({
               accessToken: access,
               refreshToken: refreshTok,
               user: {
-                ...(user || {}),
+                ...(userRef.current || {}),
                 ...acceptedUser,
                 organizer_enabled: 1
               }
@@ -877,7 +888,7 @@ function UserDashboardPage() {
           }
         } else {
           try {
-            await refreshSession();
+            await refreshSessionRef.current?.();
           } catch (_err) {
             /* session refresh is best-effort; invite accept already succeeded */
           }
@@ -896,7 +907,11 @@ function UserDashboardPage() {
           { replace: true }
         );
       } catch (err) {
-        if (cancelled) {
+        inviteInFlightRef.current = "";
+        const status = err?.response?.status;
+        if (status === 401) {
+          setInviteNotice("");
+          setInviteError("Please sign in with the invited account to accept this invitation.");
           return;
         }
         setInviteNotice("");
@@ -910,18 +925,18 @@ function UserDashboardPage() {
         );
       }
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, [location.hash, location.pathname, location.search, login, navigate, refreshSession, user]);
+  }, [accessToken, authReady, location.hash, location.pathname, location.search, navigate]);
 
   useEffect(() => {
-    const token = String(new URLSearchParams(location.search).get("vendorInvite") || "").trim();
-    if (!token || inviteHandledRef.current === `vendor:${token}`) {
-      return undefined;
+    if (!authReady || !accessToken) {
+      return;
     }
-    inviteHandledRef.current = `vendor:${token}`;
-    let cancelled = false;
+    const token = String(new URLSearchParams(location.search).get("vendorInvite") || "").trim();
+    const handledKey = `vendor:${token}`;
+    if (!token || inviteHandledRef.current === handledKey || inviteInFlightRef.current === handledKey) {
+      return;
+    }
+    inviteInFlightRef.current = handledKey;
     (async () => {
       setInviteError("");
       setInviteNotice("Accepting partner invitation…");
@@ -929,19 +944,17 @@ function UserDashboardPage() {
       setMobileWorkspaceTab("vendor");
       try {
         const res = await acceptVendorInvite(token);
-        if (cancelled) {
-          return;
-        }
+        inviteHandledRef.current = handledKey;
         const acceptedUser = res?.data?.user;
         if (acceptedUser) {
           const access = localStorage.getItem("accessToken");
           const refreshTok = localStorage.getItem("refreshToken");
-          if (access && refreshTok && typeof login === "function") {
-            login({
+          if (access && refreshTok && typeof loginRef.current === "function") {
+            loginRef.current({
               accessToken: access,
               refreshToken: refreshTok,
               user: {
-                ...(user || {}),
+                ...(userRef.current || {}),
                 ...acceptedUser,
                 organizer_enabled: 1
               }
@@ -949,7 +962,7 @@ function UserDashboardPage() {
           }
         } else {
           try {
-            await refreshSession();
+            await refreshSessionRef.current?.();
           } catch (_err) {
             /* best-effort */
           }
@@ -968,7 +981,12 @@ function UserDashboardPage() {
           { replace: true }
         );
       } catch (err) {
-        if (cancelled) {
+        inviteInFlightRef.current = "";
+        const status = err?.response?.status;
+        // Keep vendorInvite in the URL so login?next=… can retry after re-auth.
+        if (status === 401) {
+          setInviteNotice("");
+          setInviteError("Please sign in with the invited account to accept this partner invitation.");
           return;
         }
         setInviteNotice("");
@@ -982,10 +1000,7 @@ function UserDashboardPage() {
         );
       }
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, [location.hash, location.pathname, location.search, login, navigate, refreshSession, user]);
+  }, [accessToken, authReady, location.hash, location.pathname, location.search, navigate]);
 
   const enableHostingIfNeeded = async () => {
     if (!canOrganize) {

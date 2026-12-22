@@ -1159,6 +1159,54 @@ textarea {
   }
 }
 
+@keyframes vendorPerkFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes vendorPerkGlowPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.18);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(16, 185, 129, 0);
+  }
+}
+
+@keyframes vendorPerkChipShine {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 100% 50%;
+  }
+}
+
+.vendor-perk-summary {
+  animation: vendorPerkFadeUp 420ms ease-out, vendorPerkGlowPulse 2.4s ease-in-out 420ms 2;
+}
+
+.vendor-perk-banner {
+  animation: vendorPerkFadeUp 380ms ease-out;
+}
+
+.vendor-perk-row {
+  animation: vendorPerkFadeUp 360ms ease-out;
+}
+
+.vendor-perk-chip {
+  background-image: linear-gradient(110deg, rgba(167, 243, 208, 0.95), rgba(254, 243, 199, 0.9), rgba(167, 243, 208, 0.95));
+  background-size: 200% 100%;
+  animation: vendorPerkChipShine 2.8s ease-in-out infinite alternate;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ticket-tier-shine::after,
   .ticket-tier-glow,
@@ -1184,7 +1232,11 @@ textarea {
   .premium-lock-title-shine-delayed,
   .premium-lock-pulse-text,
   .premium-lock-cta,
-  .event-detail-actions.is-icons .event-action-glyph {
+  .event-detail-actions.is-icons .event-action-glyph,
+  .vendor-perk-summary,
+  .vendor-perk-banner,
+  .vendor-perk-row,
+  .vendor-perk-chip {
     animation: none !important;
   }
 

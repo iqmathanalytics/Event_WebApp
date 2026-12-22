@@ -5,7 +5,8 @@ function OrganizerSidebar({ activeSection, onSectionChange }) {
     { key: "shared", label: "Shared with me" },
     { key: "coupons", label: "Coupons" },
     { key: "vendor-codes", label: "Vendor" },
-    { key: "check-in", label: "Check In" }
+    { key: "check-in", label: "Check In" },
+    { key: "waitlist", label: "Interest" }
   ];
 
   return (

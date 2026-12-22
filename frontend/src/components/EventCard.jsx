@@ -15,6 +15,7 @@ import { LandingTagList } from "./ListingTagIcon";
 import { EXCLUSIVE_DEAL_EVENT_LABEL } from "../constants/brand";
 import { resolveEventListPrice } from "../utils/eventTicketLevels";
 import { isHomeFeaturedEvent } from "../utils/eventHomeFeatured";
+import { isEventPreSale, preSaleCitySummary } from "../utils/eventPreSale";
 import { HOME_CARD_SIZES } from "../utils/displayImage";
 
 function EventCard({
@@ -34,17 +35,21 @@ function EventCard({
   const [premiumGateOpen, setPremiumGateOpen] = useState(false);
   const locked = Boolean(isYayDealEvent) && !isAuthenticated;
   const showBadge = Boolean(showPremiumBadge) && Boolean(isYayDealEvent);
+  const isPreSale = isEventPreSale(item);
   const sortDate = getEventSortDate(item) || item.display_date || item.event_date || item.date;
-  const dateLabel = sortDate ? formatDateUS(sortDate) : "";
+  const dateLabel = sortDate ? formatDateUS(sortDate) : isPreSale ? "Date TBA" : "";
   const timeLabel = item.event_time
     ? formatTime12Hour(String(item.event_time).slice(0, 5))
     : item.time
       ? formatTime12Hour(item.time)
-      : "";
+      : isPreSale
+        ? "Time TBA"
+        : "";
   const dateTimeText = [dateLabel, timeLabel].filter(Boolean).join(" • ");
-  const venueLabel = String(item.venue_name || item.venue || "").trim();
-  const cityLabel = String(item.city_name || item.city || "").trim();
-  const stateLabel = String(item.city_state || item.state || "").trim();
+  const venueLabel = String(item.venue_name || item.venue || "").trim() || (isPreSale ? "Venue TBA" : "");
+  const preSaleCities = isPreSale ? preSaleCitySummary(item) : "";
+  const cityLabel = String(preSaleCities || item.city_name || item.city || "").trim();
+  const stateLabel = preSaleCities ? "" : String(item.city_state || item.state || "").trim();
   const placeLabel = [cityLabel && cityLabel.toLowerCase() !== "city" ? cityLabel : "", stateLabel]
     .filter(Boolean)
     .join(", ");

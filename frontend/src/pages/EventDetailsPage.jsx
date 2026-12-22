@@ -30,8 +30,16 @@ import EventDetailBanner from "../components/EventDetailBanner";
 import EventAirbnbBookingShell from "../components/EventAirbnbBookingShell";
 import RichTextContent from "../components/RichTextContent";
 import { isHomeFeaturedEvent } from "../utils/eventHomeFeatured";
+import { viewerOwnsEvent } from "../utils/sponsorTickets";
 import { isEventPast } from "../utils/eventSchedule";
 import PastEventTicketsNotice from "../components/PastEventTicketsNotice";
+import EventSoldOutWaitlistPanel from "../components/EventSoldOutWaitlistPanel";
+import EventPreSalePanel from "../components/EventPreSalePanel";
+import {
+  eventHasAnnouncedVenue,
+  isEventPreSale,
+  preSaleCityLabels
+} from "../utils/eventPreSale";
 
 const EventTicketCheckoutPanel = lazy(() => import("../components/EventTicketCheckoutPanel"));
 import { EXCLUSIVE_DEAL_EVENT_LABEL } from "../constants/brand";
@@ -146,7 +154,7 @@ const MOBILE_INFO_VALUE = "text-[13px] font-semibold leading-snug text-slate-900
 function EventDetailsPage() {
   const { slug } = useParams();
   const location = useLocation();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const { selectedCity } = useCityFilter();
   const [event, setEvent] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -397,8 +405,18 @@ function EventDetailsPage() {
   }
 
   const highlights = parseHighlights(event.event_highlights);
-  const venueName = event.venue_name || event.venue || "Venue to be announced";
-  const mapEmbedUrl = getEmbedMapUrl(event.google_maps_link, venueName, event.venue_address);
+  const isPreSale = isEventPreSale(event);
+  const venueAnnounced = eventHasAnnouncedVenue(event);
+  const venueName = venueAnnounced
+    ? String(event.venue_name || event.venue).trim()
+    : "Venue to be announced";
+  const mapEmbedUrl = venueAnnounced || event.venue_address || event.google_maps_link
+    ? getEmbedMapUrl(event.google_maps_link, venueAnnounced ? venueName : "", event.venue_address)
+    : null;
+  const cityLine =
+    isPreSale && preSaleCityLabels(event).length
+      ? preSaleCityLabels(event).join(" · ")
+      : event.city_name || "City";
   const isGuest = !isAuthenticated;
   const isYayDealEvent =
     event.is_yay_deal_event === 1 ||
@@ -413,6 +431,12 @@ function EventDetailsPage() {
         String(event.accept_bookings) !== "false" &&
         String(event.accept_bookings) !== "0";
   const eventHasEnded = isEventPast(event);
+  const isSoldOut =
+    event.sold_out === true ||
+    event.sold_out === 1 ||
+    String(event.sold_out || "") === "1";
+  // Sold out blocks the public waitlist page. The owning organizer still books normally.
+  const showSoldOutGate = isSoldOut && !viewerOwnsEvent(event, user);
   const aboutText = event.description || "No event description provided yet.";
 
   const durationText = formatEventDuration(event.duration_hours, event.duration_minutes);
@@ -506,7 +530,7 @@ function EventDetailsPage() {
                   : "lg:pr-32"
               }`}
             >
-              {event.city_name || "City"}
+              {cityLine}
             </p>
             <div className="flex shrink-0 items-center gap-2 lg:hidden">
               <ListingFavoriteButton
@@ -589,14 +613,20 @@ function EventDetailsPage() {
                 <MobileInfoIcon Icon={FiCalendar} />
                 <div className="min-w-0">
                   <p className={MOBILE_INFO_LABEL}>Date</p>
-                  <p className={`truncate ${MOBILE_INFO_VALUE}`}>{formatEventScheduleLabel(event)}</p>
+                  <p className={`truncate ${MOBILE_INFO_VALUE}`}>{formatEventScheduleLabel(event, isPreSale)}</p>
                 </div>
               </div>
               <div className="flex min-w-0 items-center gap-2.5 px-3.5 py-3">
                 <MobileInfoIcon Icon={FiClock} />
                 <div className="min-w-0">
                   <p className={MOBILE_INFO_LABEL}>Time</p>
-                  <p className={`truncate ${MOBILE_INFO_VALUE}`}>{formatTime12Hour(event.event_time)}</p>
+                  <p className={`truncate ${MOBILE_INFO_VALUE}`}>
+                    {event.event_time
+                      ? formatTime12Hour(event.event_time)
+                      : isPreSale
+                        ? "Time to be announced"
+                        : formatTime12Hour(event.event_time)}
+                  </p>
                 </div>
               </div>
             </div>
@@ -740,7 +770,11 @@ function EventDetailsPage() {
               <p className="font-semibold text-slate-900">{venueName}</p>
               {event.venue_address ? <p className="text-[15px] leading-relaxed lg:text-sm">{event.venue_address}</p> : null}
               {!event.venue_address ? (
-                <p className="text-slate-500">Address not provided.</p>
+                <p className="text-slate-500">
+                  {isPreSale
+                    ? "We’ll share the full address once the venue is confirmed."
+                    : "Address not provided."}
+                </p>
               ) : null}
             </div>
 
@@ -774,6 +808,10 @@ function EventDetailsPage() {
           <div className="lg:sticky lg:top-24 lg:z-10">
             {eventHasEnded ? (
               <PastEventTicketsNotice />
+            ) : showSoldOutGate ? (
+              <EventSoldOutWaitlistPanel event={event} />
+            ) : isPreSale ? (
+              <EventPreSalePanel event={event} />
             ) : ticketSalesMode === "platform" && acceptsBookings ? (
               <Suspense
                 fallback={
@@ -797,7 +835,7 @@ function EventDetailsPage() {
                 event={event}
                 ticketSalesMode={ticketSalesMode}
                 isGuest={isGuest}
-                scheduleLabel={formatEventScheduleLabel(event)}
+                scheduleLabel={formatEventScheduleLabel(event, isPreSale)}
                 timeLabel={formatTime12Hour(event.event_time)}
                 pricePerDay={pricePerDay}
               />
@@ -813,28 +851,40 @@ function EventDetailsPage() {
           <div className="mx-auto flex w-full max-w-lg min-w-0 items-center gap-3 rounded-2xl border border-slate-200 bg-white/95 px-3 py-2 shadow-soft backdrop-blur">
             <div className="min-w-0 flex-1">
               <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
-                {eventHasEnded ? "Tickets" : acceptsBookings ? "From" : "Tickets"}
+                {eventHasEnded || showSoldOutGate || isPreSale ? "Tickets" : acceptsBookings ? "From" : "Tickets"}
               </p>
               <p className="truncate text-sm font-semibold tabular-nums text-slate-900">
                 {eventHasEnded
                   ? "Event ended"
-                  : acceptsBookings
-                    ? pricePerDay != null
-                      ? formatCurrency(pricePerDay)
-                      : "See tickets"
-                    : "Sales paused"}
+                  : showSoldOutGate
+                    ? "Sold out"
+                    : isPreSale
+                      ? "Pre-sale"
+                      : acceptsBookings
+                        ? pricePerDay != null
+                          ? formatCurrency(pricePerDay)
+                          : "See tickets"
+                        : "Sales paused"}
               </p>
             </div>
             <button
               type="button"
               onClick={() => openChapter("tickets")}
               className={`inline-flex h-11 shrink-0 items-center justify-center rounded-full px-4 text-sm font-semibold active:scale-[0.98] ${
-                eventHasEnded || !acceptsBookings
+                eventHasEnded || showSoldOutGate || isPreSale || !acceptsBookings
                   ? "border border-slate-300 bg-white text-slate-700"
                   : "bg-brand-600 text-white"
               }`}
             >
-              {eventHasEnded ? "See details" : acceptsBookings ? "Book tickets" : "View details"}
+              {eventHasEnded
+                ? "See details"
+                : showSoldOutGate
+                  ? "Join waitlist"
+                  : isPreSale
+                    ? "Join pre-sale"
+                    : acceptsBookings
+                      ? "Book tickets"
+                      : "View details"}
             </button>
           </div>
         </div>
@@ -843,7 +893,7 @@ function EventDetailsPage() {
   );
 }
 
-function formatEventScheduleLabel(event) {
+function formatEventScheduleLabel(event, isPreSale = false) {
   const toDate = (value) => formatDateUS(value);
   if (event.schedule_type === "range" && event.event_start_date && event.event_end_date) {
     return `${toDate(event.event_start_date)} - ${toDate(event.event_end_date)}`;
@@ -855,7 +905,11 @@ function formatEventScheduleLabel(event) {
   if (event.schedule_type === "multiple" && dates.length === 1) {
     return toDate(dates[0]);
   }
-  return toDate(event?.event_date || "");
+  const label = toDate(event?.event_date || "");
+  if (label) {
+    return label;
+  }
+  return isPreSale ? "Date to be announced" : "";
 }
 
 export default EventDetailsPage;

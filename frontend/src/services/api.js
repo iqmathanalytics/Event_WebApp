@@ -128,11 +128,21 @@ function redirectToLogin() {
   if (typeof window === "undefined" || !window.location) {
     return;
   }
-  const isStaffArea = window.location.pathname.startsWith("/organizer") || window.location.pathname.startsWith("/admin");
+  const isStaffArea =
+    window.location.pathname.startsWith("/organizer") || window.location.pathname.startsWith("/admin");
   const loginPath = isStaffArea ? "/admin" : "/login";
-  if (window.location.pathname !== loginPath) {
-    window.location.href = loginPath;
+  if (window.location.pathname === loginPath) {
+    return;
   }
+  // Keep invite/accept deep links (and other return paths) across forced re-auth.
+  const candidate = `${window.location.pathname}${window.location.search || ""}${window.location.hash || ""}`;
+  const next =
+    candidate.startsWith("/") && !candidate.startsWith("//") && candidate !== loginPath ? candidate : null;
+  if (next) {
+    window.location.href = `${loginPath}?next=${encodeURIComponent(next)}`;
+    return;
+  }
+  window.location.href = loginPath;
 }
 
 function clearAuthStorage() {

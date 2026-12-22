@@ -31,7 +31,11 @@ const {
   cartIsSponsorOnly,
   buildSponsorTicketLevel
 } = require("../utils/sponsorTickets");
-const { applyCheckoutFees } = require("../utils/transactionFee");
+const {
+  applyCheckoutFees,
+  computeVendorLinkFlatDiscount,
+  vendorLinkPerksFromShare
+} = require("../utils/transactionFee");
 const { ensureGuestUserAccount } = require("./guestAccountService");
 const { publicBookingQrImageUrl } = require("../utils/bookingQr");
 const { sendTransactionalEmail } = require("../utils/emailIntegrations");
@@ -199,7 +203,19 @@ function mapBookingRow(row) {
   };
 }
 
-function assertPlatformEventForBooking(event) {
+function viewerIsEventOrganizer(event, userId, user) {
+  const viewerId = Number(userId ?? user?.id ?? user?.userId);
+  const organizerId = Number(event?.organizer_id);
+  return (
+    Number.isFinite(viewerId) &&
+    viewerId > 0 &&
+    Number.isFinite(organizerId) &&
+    organizerId > 0 &&
+    viewerId === organizerId
+  );
+}
+
+function assertPlatformEventForBooking(event, { allowOrganizerSoldOutBooking = false } = {}) {
   if (!event || event.status !== "approved") {
     throw new ApiError(404, "Event not found");
   }
@@ -221,6 +237,26 @@ function assertPlatformEventForBooking(event) {
     throw new ApiError(
       400,
       "Ticket sales are paused for this event right now. Please check back later or contact the organizer."
+    );
+  }
+  const soldOut =
+    event.sold_out === true ||
+    event.sold_out === 1 ||
+    String(event.sold_out || "") === "1";
+  if (soldOut && !allowOrganizerSoldOutBooking) {
+    throw new ApiError(
+      400,
+      "This event is sold out. Join the waitlist on the event page and we’ll email you if seats open up."
+    );
+  }
+  const preSale =
+    event.pre_sale === true ||
+    event.pre_sale === 1 ||
+    String(event.pre_sale || "") === "1";
+  if (preSale) {
+    throw new ApiError(
+      400,
+      "This event is on pre-sale. Join the interest list on the event page — tickets are not on sale yet."
     );
   }
 }
@@ -264,7 +300,9 @@ function resolveSignedInContactFields(payload, user) {
 }
 
 async function resolveEventBookingPricingCore({ event, payload, userId, user, isGuest }) {
-  assertPlatformEventForBooking(event);
+  // Sold-out bypass is decided only from the authenticated organizer id, never from guest checkout.
+  const allowOrganizerSoldOutBooking = !isGuest && viewerIsEventOrganizer(event, userId, user);
+  assertPlatformEventForBooking(event, { allowOrganizerSoldOutBooking });
 
   let eventWithLevels = await attachTicketLevelAvailability(event, {
     excludeHoldToken: payload.coupon_hold_token || null
@@ -428,6 +466,7 @@ async function resolveEventBookingPricingCore({ event, payload, userId, user, is
     Number(eventWithLevels.vendor_code_enabled) === 0
   );
   let vendorCode = null;
+  let vendorShare = null;
   if (vendorEnabled) {
     const rawVendor = String(payload.vendor_code || "").trim().toUpperCase();
     if (rawVendor) {
@@ -438,9 +477,24 @@ async function resolveEventBookingPricingCore({ event, payload, userId, user, is
       const vendorShareModel = require("../models/eventVendorShareModel");
       const share = await vendorShareModel.findShareByCode(payload.event_id, rawVendor);
       if (share && !share.revoked_at) {
+        vendorShare = share;
         vendorCode = vendorShareModel.normalizeVendorCode(rawVendor);
       }
     }
+  }
+
+  const sponsorOnly = cartIsSponsorOnly(cart);
+  const vendorPerks = vendorLinkPerksFromShare(vendorShare, eventWithLevels);
+  let vendorLinkDiscountAmount = 0;
+  if (vendorCode && !sponsorOnly) {
+    const afterCoupon = Number(Math.max(0, subtotalAmount - discountAmount).toFixed(2));
+    vendorLinkDiscountAmount = computeVendorLinkFlatDiscount(afterCoupon, {
+      active: true,
+      flatDiscount: vendorPerks.flatDiscount,
+      flatDiscountType: vendorPerks.flatDiscountType,
+      ticketCount: guests
+    });
+    discountAmount = Number((discountAmount + vendorLinkDiscountAmount).toFixed(2));
   }
 
   const feeBreakdown = applyCheckoutFees({
@@ -448,8 +502,8 @@ async function resolveEventBookingPricingCore({ event, payload, userId, user, is
     discountAmount,
     event: eventWithLevels,
     ticketCount: guests,
-    // Complimentary sponsor comps are free — never add service/platform fees.
-    waiveFees: cartIsSponsorOnly(cart)
+    // Complimentary sponsor comps, or partner-link fee waiver when a valid vendor share applies.
+    waiveFees: sponsorOnly || (Boolean(vendorCode) && vendorPerks.waiveFees && !sponsorOnly)
   });
   subtotalAmount = feeBreakdown.subtotalAmount;
   discountAmount = feeBreakdown.discountAmount;
@@ -475,6 +529,7 @@ async function resolveEventBookingPricingCore({ event, payload, userId, user, is
     ticketCart: cart,
     subtotalAmount,
     discountAmount,
+    vendorLinkDiscountAmount,
     serviceFeeAmount,
     platformFeeAmount,
     transactionFeeAmount,

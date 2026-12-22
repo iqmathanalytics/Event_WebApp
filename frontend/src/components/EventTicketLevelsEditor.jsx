@@ -30,7 +30,8 @@ export default function EventTicketLevelsEditor({
   onChange,
   tiersSort = "price_asc",
   onTiersSortChange,
-  disabled = false
+  disabled = false,
+  optional = false
 }) {
   const rows = Array.isArray(levels) ? levels : [];
   const sortMode = tiersSort === "price_desc" ? "price_desc" : "price_asc";
@@ -90,8 +91,13 @@ export default function EventTicketLevelsEditor({
     <div className="space-y-3 sm:col-span-2">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-sm font-semibold text-slate-900">Ticket levels</p>
+          <p className="text-sm font-semibold text-slate-900">
+            Ticket levels{optional ? <span className="ml-1 font-normal text-slate-500">(optional during pre-sale)</span> : null}
+          </p>
           <p className="mt-0.5 text-xs text-slate-600">
+            {optional
+              ? "You can add ticket levels now or wait until tickets go on sale. "
+              : ""}
             Add tiers with price, optional seat cap per level, and optional sale end date. Choose a cart color for
             each tier — or pick a custom color. Expired levels are hidden from buyers automatically.
           </p>

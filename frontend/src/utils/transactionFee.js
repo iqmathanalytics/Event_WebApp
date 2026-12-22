@@ -89,6 +89,83 @@ export function applyTransactionFee({ subtotalAmount, discountAmount = 0 }) {
   return applyCheckoutFees({ subtotalAmount, discountAmount });
 }
 
+export function normalizeVendorLinkFlatDiscountType(raw) {
+  const type = String(raw || "flat_per_booking").toLowerCase();
+  if (type === "flat_per_seat" || type === "per_seat") {
+    return "flat_per_seat";
+  }
+  // Single percent option; legacy percent_per_seat maps here.
+  if (
+    type === "percent_per_booking" ||
+    type === "percent_per_seat" ||
+    type === "percent"
+  ) {
+    return "percent_per_booking";
+  }
+  return "flat_per_booking";
+}
+
+/**
+ * Partner-link discount for attributed bookings only.
+ * Caps at the remaining amount after other discounts (e.g. coupons).
+ * Types: flat_per_booking | flat_per_seat | percent_per_booking
+ * (legacy percent_per_seat normalizes to percent_per_booking).
+ */
+export function computeVendorLinkFlatDiscount(
+  amountAfterOtherDiscounts,
+  { active = false, flatDiscount = 0, flatDiscountType = "flat_per_booking", ticketCount = 0 } = {}
+) {
+  if (!active) {
+    return 0;
+  }
+  const unit = Math.max(0, Number(flatDiscount) || 0);
+  if (unit <= 0) {
+    return 0;
+  }
+  const base = Math.max(0, Number(amountAfterOtherDiscounts) || 0);
+  if (base <= 0) {
+    return 0;
+  }
+  const type = normalizeVendorLinkFlatDiscountType(flatDiscountType);
+  const seats = Math.max(0, Math.floor(Number(ticketCount) || 0));
+
+  if (type === "percent_per_booking") {
+    const pct = Math.min(100, unit);
+    return Number(Math.min(base, (base * pct) / 100).toFixed(2));
+  }
+  if (type === "flat_per_seat") {
+    if (seats < 1) {
+      return 0;
+    }
+    return Number(Math.min(base, unit * seats).toFixed(2));
+  }
+  return Number(Math.min(unit, base).toFixed(2));
+}
+
+export function vendorLinkPerksFromEvent(event = {}) {
+  return {
+    waiveFees: toBoolFlag(event.vendor_link_waive_fees, false),
+    flatDiscount: Math.max(0, Number(event.vendor_link_flat_discount) || 0),
+    flatDiscountType: normalizeVendorLinkFlatDiscountType(event.vendor_link_flat_discount_type)
+  };
+}
+
+/**
+ * Fee waiver is event-wide (all partner links).
+ * Discount is per partner share when present; otherwise event fallback.
+ */
+export function vendorLinkPerksFromShare(share = null, event = {}) {
+  const eventPerks = vendorLinkPerksFromEvent(event);
+  if (share && (share.link_discount_type != null || share.link_discount_value != null)) {
+    return {
+      waiveFees: eventPerks.waiveFees,
+      flatDiscount: Math.max(0, Number(share.link_discount_value) || 0),
+      flatDiscountType: normalizeVendorLinkFlatDiscountType(share.link_discount_type)
+    };
+  }
+  return eventPerks;
+}
+
 /**
  * Checkout totals.
  * Service fee = fixed platform rate when `service_fee_enabled` is on; otherwise 0.

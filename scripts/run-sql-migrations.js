@@ -57,6 +57,7 @@ const FILES = [
   "event_total_seats.sql",
   "event_seatsio.sql",
   "event_seatsio_keys.sql",
+  "event_seatsio_booking_hold.sql",
   "users_role_mobile_migration.sql",
   "events_additional_fields.sql",
   "events_location_fields.sql",
@@ -82,7 +83,15 @@ const FILES = [
   "event_accept_bookings.sql",
   "event_check_in_links.sql",
   "event_check_in_links_deleted_at.sql",
-  "event_platform_fee_fixed_per_seat.sql"
+  "event_platform_fee_fixed_per_seat.sql",
+  "event_vendor_link_booking_perks.sql",
+  "event_vendor_link_flat_discount_type.sql",
+  "event_vendor_link_flat_discount_percent.sql",
+  "event_vendor_share_link_perks.sql",
+  "event_sold_out_waitlist.sql",
+  "event_presale.sql",
+  "event_waitlist_tickets_needed.sql",
+  "event_presale_tickets_needed.sql"
 ];
 
 function buildSsl() {

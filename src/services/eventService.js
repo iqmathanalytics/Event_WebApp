@@ -38,6 +38,7 @@ const {
 } = require("../utils/eventTicketLevels");
 const { findUserById, enableOrganizerById } = require("../models/userModel");
 const { sanitizeEventDescription } = require("../utils/sanitizeRichText");
+const { parsePreSaleCityIds, toBool } = require("../utils/eventPreSale");
 
 /** Unlock organizer dashboard tools for anyone who creates/hosts an event. */
 async function ensureOrganizerEnabled(userId) {
@@ -298,6 +299,67 @@ function applyTicketLevelsToPayload(payload, ticketMode) {
   return { ...payload, ticket_levels_json: null };
 }
 
+function applyPreSaleSaveRules(payload, existing = null) {
+  const preSale = Object.prototype.hasOwnProperty.call(payload, "pre_sale")
+    ? toBool(payload.pre_sale, false)
+    : toBool(existing?.pre_sale, false);
+  const soldOut = Object.prototype.hasOwnProperty.call(payload, "sold_out")
+    ? toBool(payload.sold_out, false)
+    : toBool(existing?.sold_out, false);
+  if (preSale && soldOut) {
+    throw new ApiError(400, "Choose either pre-sale or sold out, not both.");
+  }
+
+  let cityIds = parsePreSaleCityIds(
+    Object.prototype.hasOwnProperty.call(payload, "pre_sale_city_ids")
+      ? payload.pre_sale_city_ids
+      : existing?.pre_sale_city_ids
+  );
+  const fallbackCity = Number(payload.city_id ?? existing?.city_id);
+
+  if (preSale) {
+    if (!cityIds.length && Number.isFinite(fallbackCity) && fallbackCity > 0) {
+      cityIds = [fallbackCity];
+    }
+    if (!cityIds.length) {
+      throw new ApiError(400, "Select at least one city for pre-sale.");
+    }
+    const venueProvided =
+      Object.prototype.hasOwnProperty.call(payload, "venue") ||
+      Object.prototype.hasOwnProperty.call(payload, "venue_name");
+    const venue = venueProvided
+      ? String(payload.venue || payload.venue_name || "").trim()
+      : String(existing?.venue_name || existing?.venue || "").trim();
+    payload.pre_sale = true;
+    payload.sold_out = false;
+    payload.pre_sale_city_ids = cityIds;
+    payload.city_id = cityIds[0];
+    payload.seating_mode = "general";
+    payload.venue = venue;
+    payload.venue_name = venue;
+    if (!payload.event_date) {
+      payload.event_date = null;
+    }
+    return true;
+  }
+
+  const turningOff = toBool(existing?.pre_sale, false) && !preSale;
+  payload.pre_sale = false;
+  if (turningOff) {
+    const nextDate = payload.event_date || existing?.event_date;
+    const nextVenue = String(
+      payload.venue || payload.venue_name || existing?.venue_name || existing?.venue || ""
+    ).trim();
+    if (!nextDate) {
+      throw new ApiError(400, "Add an event date before turning pre-sale off.");
+    }
+    if (nextVenue.length < 2) {
+      throw new ApiError(400, "Add a venue name before turning pre-sale off.");
+    }
+  }
+  return false;
+}
+
 function pickOrganizerUpdates(rawPayload, normalizedPayload) {
   const updates = {};
   for (const key of Object.keys(rawPayload || {})) {
@@ -331,6 +393,7 @@ async function notifyAdminSafe(notification) {
 
 async function submitEvent(payload, organizerId, { role } = {}) {
   const normalizedPayload = normalizeEventSchedulePayload(payload);
+  const preSale = applyPreSaleSaveRules(normalizedPayload);
   const modeSource = pickTicketSalesModeFromPayload(normalizedPayload);
   const ticketMode = await resolveOrganizerTicketSalesMode(organizerId, modeSource, null, { role });
   const forCreate = applyTicketLevelsToPayload(
@@ -349,7 +412,7 @@ async function submitEvent(payload, organizerId, { role } = {}) {
   }
 
   const chartKey = String(createPayload.seatsio_chart_key || "").trim();
-  if (normalizeSeatingMode(createPayload.seating_mode) === "reserved" && !chartKey) {
+  if (!preSale && normalizeSeatingMode(createPayload.seating_mode) === "reserved" && !chartKey) {
     throw new ApiError(
       400,
       "Design and confirm a seating chart before saving a seated event."
@@ -385,7 +448,7 @@ async function submitEvent(payload, organizerId, { role } = {}) {
     throw err;
   }
 
-  if (normalizeSeatingMode(createPayload.seating_mode) === "reserved" && chartKey) {
+  if (!preSale && normalizeSeatingMode(createPayload.seating_mode) === "reserved" && chartKey) {
     try {
       await seatsioService.saveOrganizerSeatingConfig(eventId, organizerId, {
         seating_mode: "reserved",
@@ -628,6 +691,21 @@ async function editOwnEvent(eventId, organizerId, payload, { role, organizerEnab
     event_dates: existing.event_dates,
     ...payload
   });
+  const preSale = applyPreSaleSaveRules(normalizedPayload, existing);
+  if (preSale) {
+    payload.pre_sale = true;
+    payload.sold_out = false;
+    payload.pre_sale_city_ids = normalizedPayload.pre_sale_city_ids;
+    payload.city_id = normalizedPayload.city_id;
+    payload.seating_mode = "general";
+    payload.venue = normalizedPayload.venue;
+    payload.venue_name = normalizedPayload.venue_name;
+    if (Object.prototype.hasOwnProperty.call(payload, "event_date") || !existing.event_date) {
+      payload.event_date = normalizedPayload.event_date;
+    }
+  } else if (Object.prototype.hasOwnProperty.call(payload, "pre_sale")) {
+    payload.pre_sale = false;
+  }
   if (
     Object.prototype.hasOwnProperty.call(normalizedPayload, "ticket_sales_mode") ||
     Object.prototype.hasOwnProperty.call(normalizedPayload, "ticketSalesMode")
@@ -662,7 +740,7 @@ async function editOwnEvent(eventId, organizerId, payload, { role, organizerEnab
   const nextTotalSeats = Object.prototype.hasOwnProperty.call(normalizedPayload, "total_seats")
     ? parseTotalSeats(normalizedPayload.total_seats)
     : parseTotalSeats(existing.total_seats);
-  if (requiresTotalSeats(nextTicketMode, nextSeatingMode) && !nextTotalSeats) {
+  if (!preSale && requiresTotalSeats(nextTicketMode, nextSeatingMode) && !nextTotalSeats) {
     throw new ApiError(400, "Total seats is required for on-site ticket booking (at least 1).");
   }
   if (normalizedPayload.ticket_sales_mode === "external") {
@@ -705,13 +783,13 @@ async function editOwnEvent(eventId, organizerId, payload, { role, organizerEnab
       ? normalizedPayload.seating_mode
       : existing.seating_mode
   );
-  if (seatingMode === "reserved" && !chartKey) {
+  if (!preSale && seatingMode === "reserved" && !chartKey) {
     throw new ApiError(
       400,
       "Design and confirm a seating chart before saving a seated event."
     );
   }
-  if (seatingMode === "reserved" && chartKey) {
+  if (!preSale && seatingMode === "reserved" && chartKey) {
     await seatsioService.saveOrganizerSeatingConfig(eventId, organizerId, {
       seating_mode: "reserved",
       chart_key: chartKey

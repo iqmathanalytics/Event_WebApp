@@ -913,6 +913,103 @@ function buildVendorShareInviteEmail({
   return { subject, text, html };
 }
 
+function buildWaitlistConfirmationEmail({ guestName, event, ticketLevelName, ticketsNeeded }) {
+  const name = String(guestName || "there").trim() || "there";
+  const title = String(event?.title || "this event").trim() || "this event";
+  const tier = String(ticketLevelName || "Selected ticket").trim() || "Selected ticket";
+  const quantity = Number(ticketsNeeded);
+  const ticketCount = Number.isInteger(quantity) && quantity >= 1 && quantity <= 10 ? quantity : 1;
+  const ticketCountLabel = `${ticketCount} ${ticketCount === 1 ? "ticket" : "tickets"}`;
+  const eventUrl = event ? eventDetailUrl(event) : dashboardUrl("/events");
+  const subject = `You're on the waitlist — ${title} · ${BRAND_NAME}`;
+  const text = [
+    `Hi ${name},`,
+    "",
+    `You're on the waitlist for "${title}".`,
+    `Ticket interest: ${tier}`,
+    `Tickets needed: ${ticketCountLabel}`,
+    "",
+    "This event is currently sold out. If seats open up, the organizer may reach out using this email.",
+    "Joining the waitlist does not guarantee a ticket.",
+    `Event page: ${eventUrl}`,
+    "",
+    `Questions? ${BRAND_SUPPORT_EMAIL}`
+  ].join("\n");
+  const html = buildLayout({
+    preheader: `You're on the waitlist for ${title}`,
+    eyebrow: "Waitlist confirmed",
+    title: "You're on the list",
+    subtitle: `${title} is sold out for now. We'll keep your request with the organizer.`,
+    headerTone: "violet",
+    rows: [
+      { label: "Event", value: title },
+      { label: "Ticket tier", value: tier },
+      { label: "Tickets needed", value: ticketCountLabel },
+      { label: "Status", value: "Waitlist — not a confirmed ticket" }
+    ],
+    highlights: [
+      "You'll receive an email confirming you've joined.",
+      "If tickets or seats become available, the organizer may contact you first.",
+      "Joining the waitlist does not guarantee a ticket.",
+      "Joining the waitlist does not reserve a seat or charge a card.",
+      "If tickets become available again, watch this inbox and the event page.",
+      "Your original waitlist request stays on file — submitting again with the same email will not change it."
+    ],
+    ctaLabel: "View event",
+    ctaUrl: eventUrl,
+    footerNote: `Need help? ${BRAND_SUPPORT_EMAIL}`
+  });
+  return { subject, text, html };
+}
+
+function buildPresaleConfirmationEmail({ guestName, event, cityLabel, ticketLevelName, ticketsNeeded }) {
+  const name = String(guestName || "there").trim() || "there";
+  const title = String(event?.title || "this event").trim() || "this event";
+  const city = String(cityLabel || "your city").trim() || "your city";
+  const tier = String(ticketLevelName || "").trim();
+  const showTier = Boolean(tier) && tier !== "Any ticket";
+  const quantity = Number(ticketsNeeded);
+  const ticketCount = Number.isInteger(quantity) && quantity >= 1 && quantity <= 10 ? quantity : 1;
+  const ticketCountLabel = `${ticketCount} ${ticketCount === 1 ? "ticket" : "tickets"}`;
+  const eventUrl = event ? eventDetailUrl(event) : dashboardUrl("/events");
+  const subject = `You're on the pre-sale list — ${title} · ${BRAND_NAME}`;
+  const text = [
+    `Hi ${name},`,
+    "",
+    `You're on the pre-sale interest list for "${title}".`,
+    `City: ${city}`,
+    ...(showTier ? [`Ticket interest: ${tier}`] : []),
+    `Tickets needed: ${ticketCountLabel}`,
+    "",
+    "Tickets are not on sale yet. We'll keep your request with the organizer and you can watch the event page for updates.",
+    `Event page: ${eventUrl}`,
+    "",
+    `Questions? ${BRAND_SUPPORT_EMAIL}`
+  ].join("\n");
+  const html = buildLayout({
+    preheader: `You're on the pre-sale list for ${title}`,
+    eyebrow: "Pre-sale confirmed",
+    title: "You're on the list",
+    subtitle: `${title} is collecting pre-sale interest. Tickets are not on sale yet.`,
+    headerTone: "violet",
+    rows: [
+      { label: "Event", value: title },
+      { label: "City", value: city },
+      ...(showTier ? [{ label: "Ticket tier", value: tier }] : []),
+      { label: "Tickets needed", value: ticketCountLabel },
+      { label: "Status", value: "Pre-sale interest — not a confirmed ticket" }
+    ],
+    highlights: [
+      "Joining the pre-sale list does not reserve a seat or charge a card.",
+      "Your original request stays on file — submitting again with the same email will not change it."
+    ],
+    ctaLabel: "View event",
+    ctaUrl: eventUrl,
+    footerNote: `Need help? ${BRAND_SUPPORT_EMAIL}`
+  });
+  return { subject, text, html };
+}
+
 function buildPasswordResetEmail({ firstName, email, resetUrl }) {
   const safeFirstName = String(firstName || "there").trim() || "there";
   const subject = `Reset your ${BRAND_NAME} password`;
@@ -1181,6 +1278,8 @@ module.exports = {
   buildPlatformTicketRequestUserEmail,
   buildAnalyticsShareInviteEmail,
   buildVendorShareInviteEmail,
+  buildWaitlistConfirmationEmail,
+  buildPresaleConfirmationEmail,
   buildDailyOrganizerEventSummaryEmail,
   buildWeeklyOrganizerSummaryEmail,
   ticketBlocksFromCart,

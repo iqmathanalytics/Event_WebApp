@@ -28,6 +28,19 @@ export async function revokeEventVendorShare(eventId, shareId) {
   return response.data;
 }
 
+export async function updateEventVendorSharePerks(eventId, shareId, payload) {
+  const response = await api.patch(`/events/${eventId}/vendor-shares/${shareId}/perks`, payload);
+  return response.data;
+}
+
+export async function fetchVendorLinkPerks(eventId, vendorCode) {
+  const response = await api.get(`/events/${eventId}/vendor-link-perks`, {
+    params: { vendor: vendorCode },
+    optionalAuth: true
+  });
+  return response.data;
+}
+
 export async function acceptVendorInvite(token) {
   const response = await api.post("/events/vendor-invites/accept", { token });
   return response.data;

@@ -52,6 +52,29 @@ const revokeEventVendorShare = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, message: "Partner access revoked." });
 });
 
+const updateEventVendorSharePerks = asyncHandler(async (req, res) => {
+  const data = await eventVendorShareService.updateEventVendorSharePerks(
+    req.user.id,
+    Number(req.params.eventId),
+    Number(req.params.shareId),
+    req.validated.body
+  );
+  res.status(200).json({
+    success: true,
+    message: "Partner booking perks saved.",
+    data
+  });
+});
+
+const getPublicVendorLinkPerks = asyncHandler(async (req, res) => {
+  const code = req.validated.query.vendor || req.validated.query.vendor_code || "";
+  const data = await eventVendorShareService.getPublicVendorLinkPerks(
+    Number(req.params.eventId),
+    code
+  );
+  res.status(200).json({ success: true, data });
+});
+
 const acceptVendorInvite = asyncHandler(async (req, res) => {
   const data = await eventVendorShareService.acceptVendorInvite(
     req.user.id,
@@ -107,6 +130,8 @@ module.exports = {
   listEventVendorShares,
   createEventVendorShare,
   revokeEventVendorShare,
+  updateEventVendorSharePerks,
+  getPublicVendorLinkPerks,
   acceptVendorInvite,
   listSharedVendor,
   listOwnedVendorEvents,

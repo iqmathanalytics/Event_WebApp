@@ -524,6 +524,9 @@ function resolveEditableColumns(type) {
       "vendor_code",
       "vendor_discount_type",
       "vendor_discount_value",
+      "vendor_link_waive_fees",
+      "vendor_link_flat_discount",
+      "vendor_link_flat_discount_type",
       "coupon_codes_enabled",
       "show_on_events_page"
     ],
@@ -648,6 +651,7 @@ async function editListing({ type, id, payload }) {
         key === "service_fee_enabled" ||
         key === "platform_fee_enabled" ||
         key === "vendor_code_enabled" ||
+        key === "vendor_link_waive_fees" ||
         key === "coupon_codes_enabled" ||
         key === "show_on_events_page"
       ) {
@@ -685,8 +689,15 @@ async function editListing({ type, id, payload }) {
           String(value || "percent").toLowerCase() === "fixed_amount" ? "fixed_amount" : "percent"
         ];
       }
-      if (key === "vendor_discount_value") {
+      if (key === "vendor_discount_value" || key === "vendor_link_flat_discount") {
         return [key, Math.max(0, Number(value) || 0)];
+      }
+      if (key === "vendor_link_flat_discount_type") {
+        const t = String(value || "per_booking").toLowerCase();
+        return [
+          key,
+          t === "per_seat" ? "per_seat" : t === "percent" ? "percent" : "per_booking"
+        ];
       }
       if (key === "gallery_image_urls") {
         const urls = Array.isArray(value)

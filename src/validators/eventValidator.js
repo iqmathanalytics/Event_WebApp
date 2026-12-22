@@ -66,6 +66,9 @@ const checkoutConfigFields = {
   vendor_code: z.string().max(40).optional(),
   vendor_discount_type: z.enum(["percent", "fixed_amount"]).optional(),
   vendor_discount_value: z.coerce.number().min(0).max(100000).optional(),
+  vendor_link_waive_fees: boolish,
+  vendor_link_flat_discount: z.coerce.number().min(0).max(100000).optional(),
+  vendor_link_flat_discount_type: z.enum(["per_booking", "per_seat", "percent"]).optional(),
   coupon_codes_enabled: boolish,
   sponsor_inquiry_enabled: boolish,
   influencer_partner_enabled: boolish,
@@ -88,6 +91,25 @@ const checkoutConfigFields = {
   ),
   show_on_events_page: boolish,
   accept_bookings: boolish,
+  sold_out: boolish,
+  pre_sale: boolish,
+  pre_sale_city_ids: z.preprocess((v) => {
+    if (v == null || v === "") {
+      return undefined;
+    }
+    if (Array.isArray(v)) {
+      return v;
+    }
+    if (typeof v === "string") {
+      try {
+        const parsed = JSON.parse(v);
+        return Array.isArray(parsed) ? parsed : undefined;
+      } catch (_err) {
+        return undefined;
+      }
+    }
+    return undefined;
+  }, z.array(z.coerce.number().int().positive()).max(64).optional()),
   is_listed: boolish
 };
 
@@ -104,8 +126,27 @@ function refineCheckoutConfigFields(data, ctx) {
       });
     }
   }
-  // Vendor codes are attribution-only: organizers just enable the checkout field.
-  // Buyers enter any vendor code; no organizer-owned code or discount is configured.
+  // Vendor link perks only apply when partner-link tracking is enabled.
+  if (data.vendor_code_enabled === false) {
+    // Ignore perk values when tracking is off (model also clears them).
+  } else if (data.vendor_link_flat_discount != null) {
+    const flat = Number(data.vendor_link_flat_discount);
+    if (!Number.isFinite(flat) || flat < 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["vendor_link_flat_discount"],
+        message: "Partner-link discount must be a non-negative amount"
+      });
+    }
+    const dtype = String(data.vendor_link_flat_discount_type || "per_booking").toLowerCase();
+    if (dtype === "percent" && flat > 100) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["vendor_link_flat_discount"],
+        message: "Partner-link percent discount cannot exceed 100"
+      });
+    }
+  }
   if (data.sponsor_inquiry_enabled === true) {
     const email = String(data.sponsor_contact_email || "").trim();
     const phone = String(data.sponsor_contact_phone || "").trim();
@@ -156,20 +197,20 @@ const submitEventBodySchema = z
   .object({
     title: z.string().min(3).max(220),
     description: z.string().max(20000).optional(),
-    event_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    event_date: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal(""), z.null()]).optional(),
     schedule_type: scheduleTypeEnum.optional(),
     event_start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     event_end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     event_dates: dateArraySchema,
-    event_time: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),
-    venue: z.string().min(2).max(255),
-    venue_name: z.string().min(2).max(255).optional(),
+    event_time: z.union([z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/), z.literal(""), z.null()]).optional(),
+    venue: z.string().max(255).optional().default(""),
+    venue_name: z.string().max(255).optional(),
     venue_address: z.string().max(500).optional(),
-    google_maps_link: z.string().url().max(1000).optional(),
+    google_maps_link: z.union([z.string().url().max(1000), z.literal(""), z.null()]).optional(),
     city_id: z.number().int().positive(),
     category_id: z.number().int().positive(),
-    /** Required on create so we never infer "external" from a stale ticket_link when mode was omitted. */
-    ticket_sales_mode: z.preprocess(coerceTicketSalesModeBodyInput, ticketSalesModeEnum),
+    /** Required on create unless the event is pre-sale, so we never infer "external" from a stale ticket_link when mode was omitted. */
+    ticket_sales_mode: z.preprocess(coerceTicketSalesModeBodyInput, ticketSalesModeEnum.optional()),
     total_seats: z.coerce.number().int().min(1).max(50000).optional(),
     seating_mode: z.enum(["general", "reserved"]).optional(),
     seatsio_chart_key: z.preprocess(
@@ -197,33 +238,68 @@ const submitEventBodySchema = z
   })
   .superRefine((data, ctx) => {
     refineCheckoutConfigFields(data, ctx);
-    const scheduleType = data.schedule_type || "single";
-    if (scheduleType === "multiple") {
-      if (!Array.isArray(data.event_dates) || data.event_dates.length === 0) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["event_dates"],
-          message: "At least one event date is required for multiple-date events"
-        });
-      }
-    } else if (scheduleType === "range") {
-      if (!data.event_start_date || !data.event_end_date) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["event_start_date"],
-          message: "Start and end dates are required for range events"
-        });
-      }
-    } else if (!data.event_date) {
+    const preSale = data.pre_sale === true;
+    const soldOut = data.sold_out === true;
+    if (preSale && soldOut) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ["event_date"],
-        message: "Event date is required"
+        path: ["pre_sale"],
+        message: "Choose either pre-sale or sold out, not both"
       });
+    }
+    if (preSale) {
+      const cities = Array.isArray(data.pre_sale_city_ids) ? data.pre_sale_city_ids : [];
+      if (!cities.length && !data.city_id) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["pre_sale_city_ids"],
+          message: "Select at least one city for pre-sale"
+        });
+      }
+    } else {
+      const venue = String(data.venue || data.venue_name || "").trim();
+      if (venue.length < 2) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["venue"],
+          message: "Venue name is required"
+        });
+      }
+      const scheduleType = data.schedule_type || "single";
+      if (scheduleType === "multiple") {
+        if (!Array.isArray(data.event_dates) || data.event_dates.length === 0) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["event_dates"],
+            message: "At least one event date is required for multiple-date events"
+          });
+        }
+      } else if (scheduleType === "range") {
+        if (!data.event_start_date || !data.event_end_date) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["event_start_date"],
+            message: "Start and end dates are required for range events"
+          });
+        }
+      } else if (!data.event_date) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["event_date"],
+          message: "Event date is required"
+        });
+      }
     }
 
     const ticketMode = data.ticket_sales_mode;
-    if (ticketMode === "external") {
+    if (!preSale && !ticketMode) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["ticket_sales_mode"],
+        message: "Ticket sales mode is required"
+      });
+    }
+    if (ticketMode === "external" && !preSale) {
       const link = data.ticket_link != null ? String(data.ticket_link).trim() : "";
       if (!link) {
         ctx.addIssue({
@@ -233,7 +309,7 @@ const submitEventBodySchema = z
         });
       }
     }
-    if (ticketMode === "platform") {
+    if (ticketMode === "platform" && !preSale) {
       const reserved = String(data.seating_mode || "general").toLowerCase() === "reserved";
       if (!reserved) {
         const seats = Number(data.total_seats);
@@ -332,16 +408,16 @@ const editOwnEventBodySchema = z
   .object({
     title: z.string().min(3).max(220).optional(),
     description: z.string().max(20000).optional(),
-    event_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    event_date: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal(""), z.null()]).optional(),
     schedule_type: scheduleTypeEnum.optional(),
     event_start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     event_end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     event_dates: dateArraySchema,
-    event_time: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),
-    venue: z.string().min(2).max(255).optional(),
-    venue_name: z.string().min(2).max(255).optional(),
+    event_time: z.union([z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/), z.literal(""), z.null()]).optional(),
+    venue: z.string().max(255).optional(),
+    venue_name: z.string().max(255).optional(),
     venue_address: z.string().max(500).optional(),
-    google_maps_link: z.string().url().max(1000).optional(),
+    google_maps_link: z.union([z.string().url().max(1000), z.literal(""), z.null()]).optional(),
     city_id: z.coerce.number().int().positive().optional(),
     category_id: z.coerce.number().int().positive().optional(),
     ticket_sales_mode: z.preprocess(coerceTicketSalesModeBodyInput, ticketSalesModeEnum.optional()),
@@ -383,6 +459,18 @@ const editOwnEventBodySchema = z
       }
     }
 
+    if (data.pre_sale === true && data.sold_out === true) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["pre_sale"],
+        message: "Choose either pre-sale or sold out, not both"
+      });
+    }
+
+    if (data.pre_sale === true) {
+      return;
+    }
+
     if (!data.schedule_type) {
       return;
     }
@@ -404,7 +492,7 @@ const editOwnEventBodySchema = z
       });
     }
 
-    if (data.ticket_sales_mode === "external") {
+    if (data.ticket_sales_mode === "external" && data.pre_sale !== true) {
       const link = data.ticket_link != null ? String(data.ticket_link).trim() : "";
       if (!link) {
         ctx.addIssue({
@@ -414,7 +502,7 @@ const editOwnEventBodySchema = z
         });
       }
     }
-    if (data.ticket_sales_mode === "platform") {
+    if (data.ticket_sales_mode === "platform" && data.pre_sale !== true) {
       const seats = Number(data.total_seats);
       if (data.total_seats !== undefined && (!Number.isFinite(seats) || seats < 1)) {
         ctx.addIssue({

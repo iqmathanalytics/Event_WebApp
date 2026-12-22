@@ -61,6 +61,52 @@ const revokeVendorShareSchema = z.object({
   })
 });
 
+const linkDiscountTypeEnum = z.enum([
+  "flat_per_booking",
+  "flat_per_seat",
+  "percent_per_booking",
+  "percent_per_seat",
+  // legacy aliases accepted then normalized server-side
+  "per_booking",
+  "per_seat",
+  "percent"
+]);
+
+const updateVendorSharePerksSchema = z.object({
+  body: z
+    .object({
+      link_discount_value: z.coerce.number().min(0).max(100000),
+      link_discount_type: linkDiscountTypeEnum
+    })
+    .superRefine((data, ctx) => {
+      const type = String(data.link_discount_type || "").toLowerCase();
+      const isPercent = type === "percent" || type.startsWith("percent_");
+      if (isPercent && Number(data.link_discount_value) > 100) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["link_discount_value"],
+          message: "Percent discount cannot exceed 100"
+        });
+      }
+    }),
+  query: z.object({}).passthrough(),
+  params: z.object({
+    eventId: z.string().regex(/^\d+$/),
+    shareId: z.string().regex(/^\d+$/)
+  })
+});
+
+const publicVendorLinkPerksSchema = z.object({
+  body: z.object({}).passthrough(),
+  query: z.object({
+    vendor: z.string().trim().min(3).max(40).optional(),
+    vendor_code: z.string().trim().min(3).max(40).optional()
+  }),
+  params: z.object({
+    eventId: z.string().regex(/^\d+$/)
+  })
+});
+
 const acceptVendorInviteSchema = z.object({
   body: z.object({
     token: z.string().trim().min(10).max(80)
@@ -98,6 +144,8 @@ module.exports = {
   eventIdParamsSchema,
   createVendorShareSchema,
   revokeVendorShareSchema,
+  updateVendorSharePerksSchema,
+  publicVendorLinkPerksSchema,
   acceptVendorInviteSchema,
   vendorInsightsSchema,
   vendorHitSchema

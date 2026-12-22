@@ -117,6 +117,7 @@ function mapShareRow(row) {
     (row.shared_with_user_id == null && row.partner_display_name)
       ? "link_only"
       : "account";
+  const discountType = shareModel.normalizeLinkDiscountType(row.link_discount_type);
   return {
     id: row.id,
     event_id: row.event_id,
@@ -129,7 +130,10 @@ function mapShareRow(row) {
     accepted_at: row.accepted_at || null,
     created_at: row.created_at,
     revoked_at: row.revoked_at || null,
-    is_revoked: Boolean(row.revoked_at)
+    is_revoked: Boolean(row.revoked_at),
+    link_waive_fees: Boolean(Number(row.link_waive_fees) === 1 || row.link_waive_fees === true),
+    link_discount_value: Math.max(0, Number(row.link_discount_value) || 0),
+    link_discount_type: discountType
   };
 }
 
@@ -201,9 +205,15 @@ async function resolveVendorAccess(eventId, userId, { shareId = null, vendorCode
 }
 
 async function sendInviteEmail({ owner, invitee, event, inviteToken, vendorCode, email }) {
-  const acceptUrl = dashboardUrl(
-    `/dashboard/user?host=vendor&vendorInvite=${encodeURIComponent(inviteToken)}`
-  );
+  const inviteeEmail = String(invitee?.email || email || "").trim().toLowerCase();
+  const acceptQs = new URLSearchParams({
+    host: "vendor",
+    vendorInvite: String(inviteToken || "").trim()
+  });
+  if (inviteeEmail) {
+    acceptQs.set("email", inviteeEmail);
+  }
+  const acceptUrl = dashboardUrl(`/dashboard/user?${acceptQs.toString()}`);
   const shareUrl = vendorEventLink(event, vendorCode);
   const ownerName = owner?.name || "An organizer";
   const eventTitle = event.title || "an event";
@@ -458,6 +468,74 @@ async function revokeEventVendorShare(ownerUserId, eventId, shareId) {
   return { revoked: true };
 }
 
+async function updateEventVendorSharePerks(ownerUserId, eventId, shareId, body = {}) {
+  await assertOwnsEvent(eventId, ownerUserId);
+  const share = await shareModel.findShareByIdForOwner(shareId, ownerUserId);
+  if (!share || Number(share.event_id) !== Number(eventId)) {
+    throw new ApiError(404, "Share not found");
+  }
+  if (share.revoked_at) {
+    throw new ApiError(400, "Cannot update perks on a revoked partner link.");
+  }
+  const updated = await shareModel.updateShareLinkPerks({
+    shareId,
+    ownerUserId,
+    linkDiscountValue: body.link_discount_value,
+    linkDiscountType: body.link_discount_type
+  });
+  if (!updated) {
+    throw new ApiError(400, "Could not update partner perks.");
+  }
+  return {
+    ...mapShareRow({
+      ...updated,
+      shared_with_user_email: null,
+      shared_with_name: updated.partner_display_name || null
+    }),
+    share_url: vendorEventLink(await findEventById(eventId), updated.vendor_code)
+  };
+}
+
+/** Public (no auth): discount/fee perks for a live vendor code on an event. */
+async function getPublicVendorLinkPerks(eventId, vendorCode) {
+  const event = await findEventById(eventId);
+  if (!event) {
+    throw new ApiError(404, "Event not found");
+  }
+  const vendorEnabled = !(
+    event.vendor_code_enabled === false || Number(event.vendor_code_enabled) === 0
+  );
+  if (!vendorEnabled) {
+    return {
+      active: false,
+      link_waive_fees: false,
+      link_discount_value: 0,
+      link_discount_type: "flat_per_booking"
+    };
+  }
+  const code = shareModel.normalizeVendorCode(vendorCode);
+  const share = code ? await shareModel.findShareByCode(eventId, code) : null;
+  if (!share || share.revoked_at) {
+    return {
+      active: false,
+      link_waive_fees: false,
+      link_discount_value: 0,
+      link_discount_type: "flat_per_booking"
+    };
+  }
+  const { vendorLinkPerksFromShare } = require("../utils/transactionFee");
+  const perks = vendorLinkPerksFromShare(share, event);
+  return {
+    active: true,
+    vendor_code: share.vendor_code,
+    // Event-wide fee waiver; discount is per partner.
+    link_waive_fees: perks.waiveFees,
+    vendor_link_waive_fees: perks.waiveFees,
+    link_discount_value: perks.flatDiscount,
+    link_discount_type: perks.flatDiscountType
+  };
+}
+
 async function listSharedVendorForUser(userId) {
   const rows = await shareModel.listSharedEventsForUser(userId);
   return rows.map((row) => ({
@@ -678,6 +756,8 @@ module.exports = {
   getVendorInsights,
   getVendorBookings,
   recordVendorHit,
+  updateEventVendorSharePerks,
+  getPublicVendorLinkPerks,
   vendorEventLink,
   resolveVendorAccess
 };

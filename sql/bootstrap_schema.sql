@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS events (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   title VARCHAR(220) NOT NULL,
   description TEXT NULL,
-  event_date DATE NOT NULL,
+  event_date DATE NULL,
   schedule_type ENUM('single','multiple','range') NOT NULL DEFAULT 'single',
   event_start_date DATE NULL,
   event_end_date DATE NULL,
@@ -110,6 +110,9 @@ CREATE TABLE IF NOT EXISTS events (
   vendor_code VARCHAR(40) NULL,
   vendor_discount_type ENUM('percent','fixed_amount') NOT NULL DEFAULT 'percent',
   vendor_discount_value DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  vendor_link_waive_fees TINYINT(1) NOT NULL DEFAULT 0,
+  vendor_link_flat_discount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  vendor_link_flat_discount_type ENUM('per_booking','per_seat','percent') NOT NULL DEFAULT 'per_booking',
   coupon_codes_enabled TINYINT(1) NOT NULL DEFAULT 1,
   sponsor_inquiry_enabled TINYINT(1) NOT NULL DEFAULT 0,
   influencer_partner_enabled TINYINT(1) NOT NULL DEFAULT 0,
@@ -120,6 +123,9 @@ CREATE TABLE IF NOT EXISTS events (
   sponsor_tickets_enabled TINYINT(1) NOT NULL DEFAULT 0,
   show_on_events_page TINYINT(1) NOT NULL DEFAULT 1,
   accept_bookings TINYINT(1) NOT NULL DEFAULT 1,
+  sold_out TINYINT(1) NOT NULL DEFAULT 0,
+  pre_sale TINYINT(1) NOT NULL DEFAULT 0,
+  pre_sale_city_ids JSON NULL,
   status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
   is_listed TINYINT(1) NOT NULL DEFAULT 1,
   home_featured TINYINT(1) NOT NULL DEFAULT 0,
@@ -300,6 +306,42 @@ CREATE TABLE IF NOT EXISTS admin_notifications (
   read_at TIMESTAMP NULL DEFAULT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS event_waitlist_entries (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  event_id BIGINT UNSIGNED NOT NULL,
+  name VARCHAR(120) NOT NULL,
+  email VARCHAR(190) NOT NULL,
+  ticket_level_id VARCHAR(80) NOT NULL,
+  ticket_level_name VARCHAR(120) NOT NULL,
+  tickets_needed TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  email_sent TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_event_waitlist_event_email (event_id, email),
+  KEY idx_event_waitlist_event_created (event_id, created_at),
+  CONSTRAINT fk_event_waitlist_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS event_presale_entries (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  event_id BIGINT UNSIGNED NOT NULL,
+  name VARCHAR(120) NOT NULL,
+  email VARCHAR(190) NOT NULL,
+  city_id BIGINT UNSIGNED NOT NULL,
+  city_name VARCHAR(120) NOT NULL,
+  ticket_level_id VARCHAR(80) NOT NULL,
+  ticket_level_name VARCHAR(120) NOT NULL,
+  tickets_needed TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  email_sent TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_event_presale_event_email (event_id, email),
+  KEY idx_event_presale_event_created (event_id, created_at),
+  CONSTRAINT fk_event_presale_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 INSERT IGNORE INTO cities (id, name, state, slug, is_active) VALUES
