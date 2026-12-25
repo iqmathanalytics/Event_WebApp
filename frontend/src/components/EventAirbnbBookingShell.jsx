@@ -45,11 +45,11 @@ export default function EventAirbnbBookingShell({
 
       <div className="mb-5">
         <p className="text-2xl font-semibold leading-tight tracking-tight text-slate-900">{priceLine}</p>
-        <p className="mt-1.5 text-sm text-slate-600">
-          {ticketSalesMode === "platform"
-            ? `Complete your booking on ${BRAND_NAME} — we do not charge your card on this step.`
-            : "You’ll leave Book My Tickets to buy tickets on the organizer’s site."}
-        </p>
+        {ticketSalesMode === "platform" ? (
+          <p className="mt-1.5 text-sm text-slate-600">
+            {`Complete your booking on ${BRAND_NAME} — we do not charge your card on this step.`}
+          </p>
+        ) : null}
       </div>
 
       <div className="mb-4 overflow-hidden rounded-xl border border-slate-300">
@@ -99,7 +99,7 @@ export default function EventAirbnbBookingShell({
           }}
           className="flex w-full items-center justify-center rounded-full bg-[#E31C5F] py-3.5 text-center text-base font-semibold text-white transition hover:bg-[#D70466]"
         >
-          Buy tickets from organizer
+          Choose Your Seats
         </a>
       ) : ticketSalesMode === "external" ? (
         <button

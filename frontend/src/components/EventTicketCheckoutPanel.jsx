@@ -2111,7 +2111,7 @@ export default function EventTicketCheckoutPanel({ event, guestMode = false }) {
                   }`}
                 >
                   <Armchair className="h-4 w-4 shrink-0" strokeWidth={2.25} aria-hidden />
-                  {selectedSeats.length ? "Change seats on chart" : "Choose seats on chart"}
+                  {selectedSeats.length ? "Change seats on chart" : "Choose Your Seats"}
                 </button>
               ) : null}
               {selectedSeats.length && reservedSponsorCheckout ? (
